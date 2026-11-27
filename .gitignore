@@ -1,0 +1,26 @@
+# 비밀 정보 (API 키·토큰은 어떤 파일에도 넣지 않음. PRD 9.3, 11장)
+.env
+.env.*
+*.key
+*.pem
+secrets*
+.dev.vars
+
+# Claude Code / oh-my-claudecode 작업 상태
+.omc/
+.claude/settings.local.json
+
+# Cloudflare Wrangler (Worker 로컬 실행 시 생성)
+.wrangler/
+
+# Node (단위 테스트·Playwright 사용 시)
+node_modules/
+test-results/
+playwright-report/
+
+# 에디터·OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

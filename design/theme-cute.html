@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>이미지 작업실 · 시안 B 귀엽고 밝은</title>
+<!-- 이미지 작업실(Paste n Create) 디자인 시안: 정적 목업입니다. 버튼은 동작하지 않습니다. 디자인 명세는 DESIGN.md를 따릅니다. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&amp;display=swap">
+<style>
+@font-face{font-family:'NanumSquareRound';src:url(https://cdn.jsdelivr.net/npm/@kfonts/nanum-square-round@0.2.0/NanumSquareRoundR.woff2) format('woff2');font-weight:400;font-display:swap}
+@font-face{font-family:'NanumSquareRound';src:url(https://cdn.jsdelivr.net/npm/@kfonts/nanum-square-round@0.2.0/NanumSquareRoundB.woff2) format('woff2');font-weight:700;font-display:swap}
+@font-face{font-family:'NanumSquareRound';src:url(https://cdn.jsdelivr.net/npm/@kfonts/nanum-square-round@0.2.0/NanumSquareRoundEB.woff2) format('woff2');font-weight:800;font-display:swap}
+html,body{margin:0}body{overflow:auto}
+.theme-switch{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);display:flex;gap:4px;padding:4px;border-radius:999px;background:rgba(17,19,24,.88);box-shadow:0 4px 16px rgba(0,0,0,.25);font:600 12px/1 "Pretendard","NanumSquareRound",sans-serif;z-index:99}
+.theme-switch a{padding:8px 14px;border-radius:999px;color:#E6E8EC;text-decoration:none}
+.theme-switch a[aria-current]{background:#FFFFFF;color:#111318}
+a{color:#C2185B}a:hover{color:#8E0F42}
+input::placeholder,textarea::placeholder{color:#9A8C9E}
+</style>
+</head>
+<body>
+<div style="width: 100%; min-width: 1280px; height: 100vh; min-height: 720px; overflow: hidden; display: flex; flex-direction: column; background: #FFF7EE; color: #3A2E3F; font-family: 'NanumSquareRound', sans-serif; font-size: 14px">
+
+<header style="height: 68px; flex: none; display: flex; align-items: center; gap: 28px; padding: 0 28px">
+  <div style="display: flex; align-items: center; gap: 12px">
+    <span aria-hidden="true" style="width: 40px; height: 44px; border-radius: 50% 50% 50% 50% / 62% 62% 40% 40%; background: radial-gradient(circle at 35% 30%, #FFE0EA, #FF8FAB 70%); display: flex; align-items: center; justify-content: center; gap: 7px; padding-top: 6px; box-sizing: border-box"><span style="width: 5px; height: 5px; border-radius: 3px; background: #3A2E3F"></span><span style="width: 5px; height: 5px; border-radius: 3px; background: #3A2E3F"></span></span>
+    <div style="display: flex; flex-direction: column; line-height: 1.15">
+      <span style="font-family: 'Gowun Dodum', sans-serif; font-size: 24px">이미지 작업실</span>
+      <span style="font-size: 11px; font-weight: 700; color: #7A6B7E">Paste n Create</span>
+    </div>
+  </div>
+  <nav style="display: flex; gap: 6px; background: #FFFFFF; border-radius: 999px; padding: 5px; box-shadow: 0 2px 0 #F0DDD0">
+    <a href="#" style="padding: 8px 20px; border-radius: 999px; background: #FFD6E0; color: #3A2E3F; text-decoration: none; font-weight: 800">작업</a>
+    <a href="#" style="padding: 8px 20px; border-radius: 999px; color: #6E5F72; text-decoration: none; font-weight: 700">일괄 생성</a>
+    <a href="#" style="padding: 8px 20px; border-radius: 999px; color: #6E5F72; text-decoration: none; font-weight: 700">설정</a>
+  </nav>
+  <div style="margin-left: auto; display: flex; gap: 10px">
+    
+      <div style="display: flex; align-items: center; gap: 10px; height: 42px; padding: 0 14px; border-radius: 999px; background: #FFFFFF; box-shadow: 0 2px 0 #F0DDD0">
+        <span style="width: 26px; height: 26px; border-radius: 13px; background: conic-gradient(#FF8FAB 0 47%, #F3E8EE 0); display: flex; align-items: center; justify-content: center"><span style="width: 16px; height: 16px; border-radius: 8px; background: #FFFFFF"></span></span>
+        <span style="display: flex; flex-direction: column; line-height: 1.2"><span style="font-size: 11px; color: #7A6B7E; font-weight: 700">OpenRouter</span><span style="font-size: 13px; font-weight: 800">$1.42 / $3</span></span>
+      </div>
+    
+      <div style="display: flex; align-items: center; gap: 10px; height: 42px; padding: 0 14px; border-radius: 999px; background: #FFFFFF; box-shadow: 0 2px 0 #F0DDD0">
+        <span style="width: 26px; height: 26px; border-radius: 13px; background: conic-gradient(#FF8FAB 0 26%, #F3E8EE 0); display: flex; align-items: center; justify-content: center"><span style="width: 16px; height: 16px; border-radius: 8px; background: #FFFFFF"></span></span>
+        <span style="display: flex; flex-direction: column; line-height: 1.2"><span style="font-size: 11px; color: #7A6B7E; font-weight: 700">Gemini</span><span style="font-size: 13px; font-weight: 800">$0.78 / $3</span></span>
+      </div>
+    
+      <div style="display: flex; align-items: center; gap: 10px; height: 42px; padding: 0 14px; border-radius: 999px; background: #FFFFFF; box-shadow: 0 2px 0 #F0DDD0">
+        <span style="width: 26px; height: 26px; border-radius: 13px; background: conic-gradient(#6FD6C0 0 65%, #F3E8EE 0); display: flex; align-items: center; justify-content: center"><span style="width: 16px; height: 16px; border-radius: 8px; background: #FFFFFF"></span></span>
+        <span style="display: flex; flex-direction: column; line-height: 1.2"><span style="font-size: 11px; color: #7A6B7E; font-weight: 700">Cloudflare 오늘</span><span style="font-size: 13px; font-weight: 800">65% 사용</span></span>
+      </div>
+    
+      <div style="display: flex; align-items: center; gap: 10px; height: 42px; padding: 0 14px; border-radius: 999px; background: #FFFFFF; box-shadow: 0 2px 0 #F0DDD0">
+        <span style="width: 26px; height: 26px; border-radius: 13px; background: conic-gradient(#6FD6C0 0 24%, #F3E8EE 0); display: flex; align-items: center; justify-content: center"><span style="width: 16px; height: 16px; border-radius: 8px; background: #FFFFFF"></span></span>
+        <span style="display: flex; flex-direction: column; line-height: 1.2"><span style="font-size: 11px; color: #7A6B7E; font-weight: 700">OR 무료</span><span style="font-size: 13px; font-weight: 800">12 / 50회</span></span>
+      </div>
+    
+  </div>
+</header>
+
+<div style="flex: 1; min-height: 0; display: flex; gap: 20px; padding: 0 24px 22px">
+
+  <!-- 왼쪽: 프리셋 -->
+  <aside style="width: 260px; flex: none; background: #FFFFFF; border-radius: 24px; box-shadow: 0 3px 0 #F0DDD0; padding: 18px; display: flex; flex-direction: column; gap: 12px">
+    <div style="display: flex; justify-content: space-between; align-items: center">
+      <h2 style="margin: 0; font-family: 'Gowun Dodum', sans-serif; font-size: 19px; font-weight: 400">어떤 그림을 그릴까요?</h2>
+    </div>
+    <label style="display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border-radius: 999px; background: #FFF3F6">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#B06A86" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
+      <input type="search" placeholder="프리셋 찾기" aria-label="프리셋 검색" style="flex: 1; background: none; border: 0; color: #3A2E3F; font: inherit; outline: none">
+    </label>
+    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; overflow: hidden">
+      
+        <button style="display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 6px 9px; border-radius: 18px; border: 2px solid #FF8FAB; background: #FFF3F6; color: #3A2E3F; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer">
+          <span style="width: 44px; height: 44px; border-radius: 16px; background: #9FD0FF"></span>
+          앱 아이콘
+        </button>
+      
+        <button style="display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 6px 9px; border-radius: 18px; border: 2px solid #F4ECEF; background: #FFFFFF; color: #3A2E3F; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer">
+          <span style="width: 44px; height: 44px; border-radius: 16px; background: #FFC9A3"></span>
+          스플래시 화면
+        </button>
+      
+        <button style="display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 6px 9px; border-radius: 18px; border: 2px solid #F4ECEF; background: #FFFFFF; color: #3A2E3F; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer">
+          <span style="width: 44px; height: 44px; border-radius: 16px; background: #FFD36E"></span>
+          캐릭터
+        </button>
+      
+        <button style="display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 6px 9px; border-radius: 18px; border: 2px solid #F4ECEF; background: #FFFFFF; color: #3A2E3F; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer">
+          <span style="width: 44px; height: 44px; border-radius: 16px; background: #FFB4C6"></span>
+          표정 세트
+        </button>
+      
+        <button style="display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 6px 9px; border-radius: 18px; border: 2px solid #F4ECEF; background: #FFFFFF; color: #3A2E3F; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer">
+          <span style="width: 44px; height: 44px; border-radius: 16px; background: #B9DFA6"></span>
+          세밀화(도감)
+        </button>
+      
+        <button style="display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 6px 9px; border-radius: 18px; border: 2px solid #F4ECEF; background: #FFFFFF; color: #3A2E3F; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer">
+          <span style="width: 44px; height: 44px; border-radius: 16px; background: #C6D0DA"></span>
+          사진(실사)
+        </button>
+      
+        <button style="display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 6px 9px; border-radius: 18px; border: 2px solid #F4ECEF; background: #FFFFFF; color: #3A2E3F; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer">
+          <span style="width: 44px; height: 44px; border-radius: 16px; background: #FFD9B8"></span>
+          동화책 삽화
+        </button>
+      
+        <button style="display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 6px 9px; border-radius: 18px; border: 2px solid #F4ECEF; background: #FFFFFF; color: #3A2E3F; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer">
+          <span style="width: 44px; height: 44px; border-radius: 16px; background: repeating-conic-gradient(#B7A6FF 0 25%,#E3DCFF 0 50%) 0 0/11px 11px"></span>
+          픽셀 아트
+        </button>
+      
+        <button style="display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 6px 9px; border-radius: 18px; border: 2px solid #F4ECEF; background: #FFFFFF; color: #3A2E3F; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer">
+          <span style="width: 44px; height: 44px; border-radius: 16px; background: #F7C7B5"></span>
+          3D 클레이
+        </button>
+      
+        <button style="display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 6px 9px; border-radius: 18px; border: 2px solid #F4ECEF; background: #FFFFFF; color: #3A2E3F; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer">
+          <span style="width: 44px; height: 44px; border-radius: 16px; background: #FFF0A0"></span>
+          스티커
+        </button>
+      
+        <button style="display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 6px 9px; border-radius: 18px; border: 2px solid #F4ECEF; background: #FFFFFF; color: #3A2E3F; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer">
+          <span style="width: 44px; height: 44px; border-radius: 16px; background: #BDE3FA"></span>
+          학습 카드
+        </button>
+      
+        <button style="display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 6px 9px; border-radius: 18px; border: 2px solid #F4ECEF; background: #FFFFFF; color: #3A2E3F; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer">
+          <span style="width: 44px; height: 44px; border-radius: 16px; background: #EDEDED"></span>
+          컬러링 도안
+        </button>
+      
+    </div>
+  </aside>
+
+  <!-- 가운데 -->
+  <main style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+    <section style="background: #FFFFFF; border-radius: 24px; box-shadow: 0 3px 0 #F0DDD0; padding: 18px 22px; display: flex; flex-direction: column; gap: 12px">
+      <div style="display: flex; align-items: center; gap: 12px">
+        <div role="tablist" aria-label="입력 방식" style="display: flex; gap: 4px">
+          <button role="tab" aria-selected="true" style="border: 0; border-radius: 999px; padding: 6px 14px; background: #3A2E3F; color: #FFFFFF; font: inherit; font-size: 13px; font-weight: 800">한 줄</button>
+          <button role="tab" aria-selected="false" style="border: 0; border-radius: 999px; padding: 6px 14px; background: #F6EEF1; color: #6E5F72; font: inherit; font-size: 13px; font-weight: 700">목록</button>
+          <button role="tab" aria-selected="false" style="border: 0; border-radius: 999px; padding: 6px 14px; background: #F6EEF1; color: #6E5F72; font: inherit; font-size: 13px; font-weight: 700">CSV</button>
+        </div>
+        <span style="padding: 5px 12px; border-radius: 999px; background: #FFE9A8; font-size: 12.5px; font-weight: 800">앱 아이콘 · 1:1 · 흰 배경</span>
+        <a href="#" style="margin-left: auto; font-size: 13px; font-weight: 700; text-decoration: none">최종 프롬프트 보기</a>
+      </div>
+      <label style="display: block">
+        <span style="position: absolute; left: -9999px">프롬프트</span>
+        <textarea rows="2" style="width: 100%; box-sizing: border-box; resize: none; border-radius: 16px; border: 2px dashed #F3C9D6; background: #FFFBF7; padding: 12px 16px; color: #3A2E3F; font: inherit; font-size: 18px; font-weight: 700; line-height: 1.5; outline: none">웃는 물방울 캐릭터, 파란색 계열, 둥근 형태, 글자 없음</textarea>
+      </label>
+      <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
+        
+          <div style="display: flex; align-items: center; gap: 6px; height: 38px; padding: 0 4px 0 8px; border-radius: 999px; white-space: nowrap; background: #F1FCF9; border: 2px solid #9BE3D2">
+            <span style="font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: #BFF0E4; color: #3A2E3F">무료</span>
+            <span style="font-weight: 800; font-size: 13px; color: #3A2E3F">Cloudflare</span>
+            <span style="display: flex; align-items: center; gap: 2px; background: #FFFFFF; border-radius: 999px; padding: 2px">
+              <button aria-label="장 수 줄이기" style="width: 26px; height: 26px; border-radius: 13px; border: 0; background: #F6EEF1; color: #3A2E3F; font: inherit; font-weight: 800; padding: 0">−</button>
+              <span style="min-width: 18px; text-align: center; font-weight: 800; font-size: 13px">4</span>
+              <button aria-label="장 수 늘리기" style="width: 26px; height: 26px; border-radius: 13px; border: 0; background: #F6EEF1; color: #3A2E3F; font: inherit; font-weight: 800; padding: 0">+</button>
+            </span>
+          </div>
+        
+          <div style="display: flex; align-items: center; gap: 6px; height: 38px; padding: 0 4px 0 8px; border-radius: 999px; white-space: nowrap; background: #FFF5F8; border: 2px solid #FFC2D2">
+            <span style="font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: #FFD6E0; color: #3A2E3F">유료</span>
+            <span style="font-weight: 800; font-size: 13px; color: #3A2E3F">GPT Image 2</span>
+            <span style="display: flex; align-items: center; gap: 2px; background: #FFFFFF; border-radius: 999px; padding: 2px">
+              <button aria-label="장 수 줄이기" style="width: 26px; height: 26px; border-radius: 13px; border: 0; background: #F6EEF1; color: #3A2E3F; font: inherit; font-weight: 800; padding: 0">−</button>
+              <span style="min-width: 18px; text-align: center; font-weight: 800; font-size: 13px">1</span>
+              <button aria-label="장 수 늘리기" style="width: 26px; height: 26px; border-radius: 13px; border: 0; background: #F6EEF1; color: #3A2E3F; font: inherit; font-weight: 800; padding: 0">+</button>
+            </span>
+          </div>
+        
+          <div style="display: flex; align-items: center; gap: 6px; height: 38px; padding: 0 4px 0 8px; border-radius: 999px; white-space: nowrap; background: #FFF5F8; border: 2px solid #FFC2D2">
+            <span style="font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: #FFD6E0; color: #3A2E3F">유료</span>
+            <span style="font-weight: 800; font-size: 13px; color: #3A2E3F">FLUX Klein</span>
+            <span style="display: flex; align-items: center; gap: 2px; background: #FFFFFF; border-radius: 999px; padding: 2px">
+              <button aria-label="장 수 줄이기" style="width: 26px; height: 26px; border-radius: 13px; border: 0; background: #F6EEF1; color: #3A2E3F; font: inherit; font-weight: 800; padding: 0">−</button>
+              <span style="min-width: 18px; text-align: center; font-weight: 800; font-size: 13px">1</span>
+              <button aria-label="장 수 늘리기" style="width: 26px; height: 26px; border-radius: 13px; border: 0; background: #F6EEF1; color: #3A2E3F; font: inherit; font-weight: 800; padding: 0">+</button>
+            </span>
+          </div>
+        
+          <div style="display: flex; align-items: center; gap: 6px; height: 38px; padding: 0 4px 0 8px; border-radius: 999px; white-space: nowrap; background: #FFF5F8; border: 2px solid #FFC2D2">
+            <span style="font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: #FFD6E0; color: #3A2E3F">유료</span>
+            <span style="font-weight: 800; font-size: 13px; color: #3A2E3F">Gemini</span>
+            <span style="display: flex; align-items: center; gap: 2px; background: #FFFFFF; border-radius: 999px; padding: 2px">
+              <button aria-label="장 수 줄이기" style="width: 26px; height: 26px; border-radius: 13px; border: 0; background: #F6EEF1; color: #3A2E3F; font: inherit; font-weight: 800; padding: 0">−</button>
+              <span style="min-width: 18px; text-align: center; font-weight: 800; font-size: 13px">1</span>
+              <button aria-label="장 수 늘리기" style="width: 26px; height: 26px; border-radius: 13px; border: 0; background: #F6EEF1; color: #3A2E3F; font: inherit; font-weight: 800; padding: 0">+</button>
+            </span>
+          </div>
+        
+          <div style="display: flex; align-items: center; gap: 6px; height: 38px; padding: 0 4px 0 8px; border-radius: 999px; white-space: nowrap; background: #FAF7F8; border: 2px solid #EEE7EA">
+            <span style="font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: #EEE7EA; color: #3A2E3F">없음</span>
+            <span style="font-weight: 800; font-size: 13px; color: #6E5F72">OR 무료</span>
+            <span style="display: flex; align-items: center; gap: 2px; background: #FFFFFF; border-radius: 999px; padding: 2px">
+              <button aria-label="장 수 줄이기" style="width: 26px; height: 26px; border-radius: 13px; border: 0; background: #F6EEF1; color: #3A2E3F; font: inherit; font-weight: 800; padding: 0">−</button>
+              <span style="min-width: 18px; text-align: center; font-weight: 800; font-size: 13px">0</span>
+              <button aria-label="장 수 늘리기" style="width: 26px; height: 26px; border-radius: 13px; border: 0; background: #F6EEF1; color: #3A2E3F; font: inherit; font-weight: 800; padding: 0">+</button>
+            </span>
+          </div>
+        
+      </div>
+      <div style="display: flex; align-items: center; gap: 8px">
+        
+          <button style="height: 34px; padding: 0 10px; border-radius: 999px; border: 0; background: #FFE9A8; color: #3A2E3F; font: inherit; font-size: 12.5px; font-weight: 800">1:1</button>
+        
+          <button style="height: 34px; padding: 0 10px; border-radius: 999px; border: 0; background: #F6EEF1; color: #3A2E3F; font: inherit; font-size: 12.5px; font-weight: 800">3:4</button>
+        
+          <button style="height: 34px; padding: 0 10px; border-radius: 999px; border: 0; background: #F6EEF1; color: #3A2E3F; font: inherit; font-size: 12.5px; font-weight: 800">4:3</button>
+        
+          <button style="height: 34px; padding: 0 10px; border-radius: 999px; border: 0; background: #F6EEF1; color: #3A2E3F; font: inherit; font-size: 12.5px; font-weight: 800">9:16</button>
+        
+          <button style="height: 34px; padding: 0 10px; border-radius: 999px; border: 0; background: #F6EEF1; color: #3A2E3F; font: inherit; font-size: 12.5px; font-weight: 800">16:9</button>
+        
+        <div style="margin-left: auto; display: flex; align-items: center; gap: 10px">
+          <span style="font-size: 12.5px; color: #6E5F72; font-weight: 700; white-space: nowrap; text-align: right; line-height: 1.4">예상 <b style="color: #3A2E3F; font-weight: 800">$0.09</b><br>무료 약 230 뉴런</span>
+          <button style="height: 46px; padding: 0 16px; border-radius: 999px; border: 2px solid #3A2E3F; background: #FFFFFF; color: #3A2E3F; font: inherit; font-weight: 800; white-space: nowrap">Flow로 보내기</button>
+          <button style="height: 46px; padding: 0 20px; border-radius: 999px; border: 0; background: #FF8FAB; color: #3A1426; font: inherit; font-size: 15px; font-weight: 800; box-shadow: 0 4px 0 #E06A8A; white-space: nowrap">생성하기 · 8장</button>
+        </div>
+      </div>
+    </section>
+
+    <div style="display: flex; align-items: center; gap: 12px">
+      <h2 style="margin: 0; font-family: 'Gowun Dodum', sans-serif; font-size: 21px; font-weight: 400; white-space: nowrap">짠! 결과 8장</h2>
+      <span style="font-size: 13px; font-weight: 700; color: #6E5F72; white-space: nowrap">완료 6 · 생성 중 1 · Flow 대기 1</span>
+      <div style="margin-left: auto; display: flex; gap: 4px">
+        <button style="border: 0; border-radius: 999px; padding: 6px 14px; background: #3A2E3F; color: #FFFFFF; font: inherit; font-size: 12.5px; font-weight: 800; white-space: nowrap">엔진별</button>
+        <button style="border: 0; border-radius: 999px; padding: 6px 14px; background: #FFFFFF; color: #6E5F72; font: inherit; font-size: 12.5px; font-weight: 700; white-space: nowrap">프롬프트별</button>
+      </div>
+      <div style="display: flex; gap: 6px">
+        <button aria-label="체커보드 배경" style="width: 28px; height: 28px; border-radius: 14px; border: 3px solid #3A2E3F; background: repeating-conic-gradient(#E9DDE3 0 25%, #FFFFFF 0 50%) 0 0 / 10px 10px"></button>
+        <button aria-label="흰 배경" style="width: 28px; height: 28px; border-radius: 14px; border: 2px solid #E9DDE3; background: #FFFFFF"></button>
+        <button aria-label="검은 배경" style="width: 28px; height: 28px; border-radius: 14px; border: 2px solid #E9DDE3; background: #3A2E3F"></button>
+      </div>
+      <button style="height: 32px; padding: 0 14px; border-radius: 999px; border: 0; background: #FFE9A8; color: #3A2E3F; font: inherit; font-size: 12.5px; font-weight: 800; white-space: nowrap">★ 고른 것만</button>
+    </div>
+
+    <div style="flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; align-content: start; padding: 4px 4px 8px">
+      
+        <figure style="margin: 0; background: #FFFFFF; border-radius: 20px; padding: 8px 8px 0; box-shadow: 0 3px 0 #F5C451; outline: 3px solid #FFD36E; display: flex; flex-direction: column; transform: rotate(-1deg)">
+          <div style="position: relative; height: 132px; border-radius: 14px; overflow: hidden; background: #EAF4FF">
+            
+              <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center">
+                <div style="width: 74px; height: 88px; border-radius: 50% 50% 50% 50% / 62% 62% 40% 40%; background: radial-gradient(circle at 35% 30%, #BFE3FF, #3D8BEA 70%); display: flex; align-items: center; justify-content: center; gap: 12px; padding-top: 8px; box-sizing: border-box">
+                  <span style="width: 8px; height: 8px; border-radius: 4px; background: #1B2A44"></span><span style="width: 8px; height: 8px; border-radius: 4px; background: #1B2A44"></span>
+                </div>
+              </div>
+            
+            
+            
+          </div>
+          <figcaption style="display: flex; align-items: center; gap: 6px; padding: 9px 4px 10px; font-size: 12.5px">
+            <span style="font-weight: 800">Cloudflare</span>
+            <span style="color: #6E5F72; font-weight: 700">무료</span>
+            <span style="margin-left: auto; font-size: 16px; color: #F5A623">★</span>
+          </figcaption>
+        </figure>
+      
+        <figure style="margin: 0; background: #FFFFFF; border-radius: 20px; padding: 8px 8px 0; box-shadow: 0 3px 0 #F0DDD0; outline: none; display: flex; flex-direction: column; transform: rotate(0.8deg)">
+          <div style="position: relative; height: 132px; border-radius: 14px; overflow: hidden; background: #FFF1F5">
+            
+              <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center">
+                <div style="width: 74px; height: 88px; border-radius: 50% 50% 50% 50% / 62% 62% 40% 40%; background: radial-gradient(circle at 35% 30%, #D2ECFF, #5AA2F0 70%); display: flex; align-items: center; justify-content: center; gap: 12px; padding-top: 8px; box-sizing: border-box">
+                  <span style="width: 8px; height: 8px; border-radius: 4px; background: #1B2A44"></span><span style="width: 8px; height: 8px; border-radius: 4px; background: #1B2A44"></span>
+                </div>
+              </div>
+            
+            
+            
+          </div>
+          <figcaption style="display: flex; align-items: center; gap: 6px; padding: 9px 4px 10px; font-size: 12.5px">
+            <span style="font-weight: 800">Cloudflare</span>
+            <span style="color: #6E5F72; font-weight: 700">무료</span>
+            <span style="margin-left: auto; font-size: 16px; color: #E3D6DC">★</span>
+          </figcaption>
+        </figure>
+      
+        <figure style="margin: 0; background: #FFFFFF; border-radius: 20px; padding: 8px 8px 0; box-shadow: 0 3px 0 #F0DDD0; outline: none; display: flex; flex-direction: column; transform: rotate(-0.5deg)">
+          <div style="position: relative; height: 132px; border-radius: 14px; overflow: hidden; background: #FFFBE6">
+            
+              <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center">
+                <div style="width: 74px; height: 88px; border-radius: 50% 50% 50% 50% / 62% 62% 40% 40%; background: radial-gradient(circle at 35% 30%, #A9D8FF, #2E6FD8 72%); display: flex; align-items: center; justify-content: center; gap: 12px; padding-top: 8px; box-sizing: border-box">
+                  <span style="width: 8px; height: 8px; border-radius: 4px; background: #1B2A44"></span><span style="width: 8px; height: 8px; border-radius: 4px; background: #1B2A44"></span>
+                </div>
+              </div>
+            
+            
+            
+          </div>
+          <figcaption style="display: flex; align-items: center; gap: 6px; padding: 9px 4px 10px; font-size: 12.5px">
+            <span style="font-weight: 800">Cloudflare</span>
+            <span style="color: #6E5F72; font-weight: 700">무료</span>
+            <span style="margin-left: auto; font-size: 16px; color: #E3D6DC">★</span>
+          </figcaption>
+        </figure>
+      
+        <figure style="margin: 0; background: #FFFFFF; border-radius: 20px; padding: 8px 8px 0; box-shadow: 0 3px 0 #F0DDD0; outline: none; display: flex; flex-direction: column; transform: rotate(1deg)">
+          <div style="position: relative; height: 132px; border-radius: 14px; overflow: hidden; background: #F8F2F5">
+            
+            
+              <div style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: #6E5F72; font-size: 13px; font-weight: 800">
+                <span style="display: flex; gap: 6px"><span style="width: 10px; height: 10px; border-radius: 5px; background: #FF8FAB"></span><span style="width: 10px; height: 10px; border-radius: 5px; background: #FFD36E"></span><span style="width: 10px; height: 10px; border-radius: 5px; background: #6FD6C0"></span></span>
+                그리는 중이에요
+              </div>
+            
+            
+          </div>
+          <figcaption style="display: flex; align-items: center; gap: 6px; padding: 9px 4px 10px; font-size: 12.5px">
+            <span style="font-weight: 800">Cloudflare</span>
+            <span style="color: #6E5F72; font-weight: 700">무료</span>
+            <span style="margin-left: auto; font-size: 16px; color: #E3D6DC">★</span>
+          </figcaption>
+        </figure>
+      
+        <figure style="margin: 0; background: #FFFFFF; border-radius: 20px; padding: 8px 8px 0; box-shadow: 0 3px 0 #F5C451; outline: 3px solid #FFD36E; display: flex; flex-direction: column; transform: rotate(0.6deg)">
+          <div style="position: relative; height: 132px; border-radius: 14px; overflow: hidden; background: #E8FBF6">
+            
+              <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center">
+                <div style="width: 74px; height: 88px; border-radius: 50% 50% 50% 50% / 62% 62% 40% 40%; background: radial-gradient(circle at 35% 30%, #E4F4FF, #4C9BF5 65%, #2B63C9); display: flex; align-items: center; justify-content: center; gap: 12px; padding-top: 8px; box-sizing: border-box">
+                  <span style="width: 8px; height: 8px; border-radius: 4px; background: #1B2A44"></span><span style="width: 8px; height: 8px; border-radius: 4px; background: #1B2A44"></span>
+                </div>
+              </div>
+            
+            
+            
+          </div>
+          <figcaption style="display: flex; align-items: center; gap: 6px; padding: 9px 4px 10px; font-size: 12.5px">
+            <span style="font-weight: 800">GPT Image 2</span>
+            <span style="color: #6E5F72; font-weight: 700">$0.04</span>
+            <span style="margin-left: auto; font-size: 16px; color: #F5A623">★</span>
+          </figcaption>
+        </figure>
+      
+        <figure style="margin: 0; background: #FFFFFF; border-radius: 20px; padding: 8px 8px 0; box-shadow: 0 3px 0 #F0DDD0; outline: none; display: flex; flex-direction: column; transform: rotate(-1deg)">
+          <div style="position: relative; height: 132px; border-radius: 14px; overflow: hidden; background: #F2EEFF">
+            
+              <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center">
+                <div style="width: 74px; height: 88px; border-radius: 50% 50% 50% 50% / 62% 62% 40% 40%; background: radial-gradient(circle at 40% 30%, #C7E6FF, #67A9EE 70%); display: flex; align-items: center; justify-content: center; gap: 12px; padding-top: 8px; box-sizing: border-box">
+                  <span style="width: 8px; height: 8px; border-radius: 4px; background: #1B2A44"></span><span style="width: 8px; height: 8px; border-radius: 4px; background: #1B2A44"></span>
+                </div>
+              </div>
+            
+            
+            
+          </div>
+          <figcaption style="display: flex; align-items: center; gap: 6px; padding: 9px 4px 10px; font-size: 12.5px">
+            <span style="font-weight: 800">FLUX Klein</span>
+            <span style="color: #6E5F72; font-weight: 700">$0.008</span>
+            <span style="margin-left: auto; font-size: 16px; color: #E3D6DC">★</span>
+          </figcaption>
+        </figure>
+      
+        <figure style="margin: 0; background: #FFFFFF; border-radius: 20px; padding: 8px 8px 0; box-shadow: 0 3px 0 #F0DDD0; outline: none; display: flex; flex-direction: column; transform: rotate(0.4deg)">
+          <div style="position: relative; height: 132px; border-radius: 14px; overflow: hidden; background: #FFF4E6">
+            
+              <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center">
+                <div style="width: 74px; height: 88px; border-radius: 50% 50% 50% 50% / 62% 62% 40% 40%; background: radial-gradient(circle at 35% 30%, #CFEAFF, #3C86E0 70%); display: flex; align-items: center; justify-content: center; gap: 12px; padding-top: 8px; box-sizing: border-box">
+                  <span style="width: 8px; height: 8px; border-radius: 4px; background: #1B2A44"></span><span style="width: 8px; height: 8px; border-radius: 4px; background: #1B2A44"></span>
+                </div>
+              </div>
+            
+            
+            
+          </div>
+          <figcaption style="display: flex; align-items: center; gap: 6px; padding: 9px 4px 10px; font-size: 12.5px">
+            <span style="font-weight: 800">Gemini</span>
+            <span style="color: #6E5F72; font-weight: 700">$0.039</span>
+            <span style="margin-left: auto; font-size: 16px; color: #E3D6DC">★</span>
+          </figcaption>
+        </figure>
+      
+        <figure style="margin: 0; background: #FFFFFF; border-radius: 20px; padding: 8px 8px 0; box-shadow: 0 3px 0 #F0DDD0; outline: none; display: flex; flex-direction: column; transform: rotate(-0.6deg)">
+          <div style="position: relative; height: 132px; border-radius: 14px; overflow: hidden; background: #FFFFFF">
+            
+            
+            
+              <div style="position: absolute; inset: 8px; border: 2px dashed #D9C3CD; border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-align: center; color: #6E5F72; font-size: 12.5px; font-weight: 700; padding: 8px">
+                <b style="color: #3A2E3F; font-weight: 800">Flow 그림 기다리는 중</b>
+                끌어다 놓거나 Ctrl+V
+              </div>
+            
+          </div>
+          <figcaption style="display: flex; align-items: center; gap: 6px; padding: 9px 4px 10px; font-size: 12.5px">
+            <span style="font-weight: 800">Flow</span>
+            <span style="color: #6E5F72; font-weight: 700">수동</span>
+            <span style="margin-left: auto; font-size: 16px; color: #E3D6DC">★</span>
+          </figcaption>
+        </figure>
+      
+    </div>
+  </main>
+
+  <!-- 오른쪽 -->
+  <aside style="width: 340px; flex: none; background: #FFFFFF; border-radius: 24px; box-shadow: 0 3px 0 #F0DDD0; padding: 18px 20px; display: flex; flex-direction: column; gap: 12px">
+    <div style="display: flex; justify-content: space-between; align-items: center">
+      <h2 style="margin: 0; font-family: 'Gowun Dodum', sans-serif; font-size: 19px; font-weight: 400">꾸미고 저장하기</h2>
+      <span style="padding: 3px 10px; border-radius: 999px; background: #FFE9A8; font-size: 12px; font-weight: 800">★ 2장 선택</span>
+    </div>
+    <div style="height: 196px; border-radius: 18px; background: repeating-conic-gradient(#F3E8EE 0 25%, #FFFFFF 0 50%) 0 0 / 16px 16px; display: flex; align-items: center; justify-content: center">
+      <div style="width: 104px; height: 124px; border-radius: 50% 50% 50% 50% / 62% 62% 40% 40%; background: radial-gradient(circle at 35% 30%, #BFE3FF, #3D8BEA 70%); display: flex; align-items: center; justify-content: center; gap: 15px; padding-top: 10px; box-sizing: border-box">
+        <span style="width: 10px; height: 10px; border-radius: 5px; background: #1B2A44"></span><span style="width: 10px; height: 10px; border-radius: 5px; background: #1B2A44"></span>
+      </div>
+    </div>
+    <div style="font-size: 12.5px; color: #6E5F72; font-weight: 700">Cloudflare · FLUX.1 schnell · 1024×1024 · 무료</div>
+    <button style="height: 44px; border-radius: 999px; border: 0; background: #D7F5EE; color: #1F4D44; font: inherit; font-weight: 800; display: flex; align-items: center; justify-content: center; gap: 8px">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><path d="M8.1 8.1 20 20M8.1 15.9 20 4"></path></svg>
+      배경 지우기 (완료됨)
+    </button>
+    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
+      <label style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 800; color: #6E5F72">크기
+        <select style="height: 38px; border-radius: 12px; border: 2px solid #F1E4EA; background: #FFFFFF; color: #3A2E3F; font: inherit; font-size: 13px; padding: 0 8px"><option>512 × 512</option></select>
+      </label>
+      <label style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 800; color: #6E5F72">맞춤
+        <select style="height: 38px; border-radius: 12px; border: 2px solid #F1E4EA; background: #FFFFFF; color: #3A2E3F; font: inherit; font-size: 13px; padding: 0 8px"><option>여백 넣기</option></select>
+      </label>
+    </div>
+    <div style="display: flex; gap: 6px">
+      
+        <button style="flex: 1; height: 36px; border-radius: 999px; border: 0; background: #F6EEF1; color: #3A2E3F; font: inherit; font-size: 13px; font-weight: 800">PNG</button>
+      
+        <button style="flex: 1; height: 36px; border-radius: 999px; border: 0; background: #FFD6E0; color: #3A2E3F; font: inherit; font-size: 13px; font-weight: 800">WebP</button>
+      
+        <button style="flex: 1; height: 36px; border-radius: 999px; border: 0; background: #F6EEF1; color: #3A2E3F; font: inherit; font-size: 13px; font-weight: 800">JPEG</button>
+      
+        <button style="flex: 1; height: 36px; border-radius: 999px; border: 0; background: #F6EEF1; color: #3A2E3F; font: inherit; font-size: 13px; font-weight: 800">ICO</button>
+      
+    </div>
+    <label style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 800; color: #6E5F72">파일 이름 규칙
+      <input value="{project}_{name}_{index}" style="height: 38px; border-radius: 12px; border: 2px solid #F1E4EA; background: #FFFFFF; color: #3A2E3F; font: inherit; font-size: 13px; padding: 0 10px">
+      <span style="font-weight: 700">→ waterapp_icon_001.webp</span>
+    </label>
+    <div style="margin-top: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
+      <button style="height: 44px; border-radius: 999px; border: 2px solid #3A2E3F; background: #FFFFFF; color: #3A2E3F; font: inherit; font-weight: 800">파비콘 세트</button>
+      <button style="height: 44px; border-radius: 999px; border: 2px solid #3A2E3F; background: #FFFFFF; color: #3A2E3F; font: inherit; font-weight: 800">ZIP 받기</button>
+      <button style="grid-column: span 2; height: 48px; border-radius: 999px; border: 0; background: #3A2E3F; color: #FFFFFF; font: inherit; font-size: 15px; font-weight: 800">프로젝트 폴더에 저장</button>
+    </div>
+  </aside>
+</div>
+</div>
+<nav class="theme-switch" aria-label="디자인 시안 전환"><a href="theme-gallery.html">A. 갤러리형</a><a href="theme-cute.html" aria-current="page">B. 귀엽고 밝은</a><a href="theme-clean.html">C. 세련되고 깔끔한</a></nav>
+</body>
+</html>
