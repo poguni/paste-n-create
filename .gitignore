@@ -24,3 +24,6 @@ playwright-report/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Playwright MCP 스크린샷·스냅샷 (검증용)
+.playwright-mcp/

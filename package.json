@@ -1,0 +1,10 @@
+{
+  "name": "paste-n-create",
+  "private": true,
+  "type": "module",
+  "description": "이미지 작업실(Paste n Create). 빌드 없는 정적 웹 앱이며, 이 파일은 단위 테스트 실행용입니다.",
+  "scripts": {
+    "test": "node --test \"tests/*.test.js\"",
+    "serve": "python -m http.server 8000"
+  }
+}

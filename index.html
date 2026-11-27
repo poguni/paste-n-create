@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ko" data-theme="clean">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>이미지 작업실 · Paste n Create</title>
+<meta name="description" content="프롬프트를 붙여 넣으면 여러 AI가 그려 주는 이미지 작업대">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<script>
+  // 저장된 테마를 그리기 전에 적용해 깜빡임을 막습니다.
+  try { var t = localStorage.getItem('pnc.theme'); if (t === 'gallery' || t === 'cute' || t === 'clean') document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&display=swap">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/themes.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232F5BFF'/%3E%3Ccircle cx='16' cy='17' r='8' fill='%23fff'/%3E%3C/svg%3E">
+</head>
+<body>
+<div class="app" id="app" data-view="work">
+  <header class="app-header" id="app-header"></header>
+  <aside class="presets" id="presets" aria-label="스타일 프리셋"></aside>
+  <main class="main" id="main">
+    <section class="prompt-card" id="prompt-card" aria-label="프롬프트"></section>
+    <div class="toolbar" id="toolbar"></div>
+    <div class="grid-wrap" id="grid-wrap"></div>
+  </main>
+  <aside class="inspector" id="inspector" aria-label="선택한 이미지"></aside>
+  <div class="page" id="page"></div>
+</div>
+<noscript>이 앱은 자바스크립트가 필요합니다.</noscript>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
