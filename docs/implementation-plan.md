@@ -10,6 +10,8 @@
 | 폴더 구조 | 지금 구조 유지. `docs/`, `design/`는 그대로 두고 앱 파일(`index.html`, `css/`, `js/`, `worker/`)을 저장소 루트에 추가. 문서 안 경로 표기는 실제 경로로 고침 |
 | 테마 문구 | 버튼·탭·토글 이름은 세 테마 공통(예: "★만 보기", "생성하기 · N장"). 영역 제목과 상태 문구만 테마별로 허용(B의 "짠! 결과 N장", "꾸미고 저장하기", "그리는 중이에요" 등). 이모지 ⭐는 ★ 기호로 대체 |
 | 진행 방식 | 마일스톤마다 구현 → 검증 → 사용자 확인(실제 API 키 테스트) 후 다음 단계 |
+| 기본 모델 (M0) | OpenRouter: `openai/gpt-image-2`·`bytedance-seed/seedream-5-0-flash`·`black-forest-labs/flux-3-image-klein`. Gemini: `gemini-2.5-flash-image`(2027-03-15 종료 예정). Cloudflare: `flux-1-schnell`. 자세한 내용은 `docs/m0-research.md` |
+| API 호출 방식 (M0) | OpenRouter는 Images API(`/api/v1/images`), Gemini는 즉시·배치 모두 `generateContent`. 둘 다 브라우저에서 바로 호출(CORS 확인됨) |
 | 배포 시점 | localhost(`python -m http.server 8000`)에서 M1을 확인한 뒤 공개 저장소 생성과 GitHub Pages 배포. 배포 전 키 하드코딩 여부 재점검 |
 
 ## 2. 시안과 DESIGN.md가 다를 때의 기준
