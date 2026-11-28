@@ -38,7 +38,7 @@ function sameToken(a, b) {
 /** Workers AI 오류를 앱이 알아듣는 상태 코드로 바꿉니다. */
 function mapAiError(e) {
   const msg = String(e?.message || e || '').slice(0, 300);
-  if (/3036|daily free allocation|neurons/i.test(msg)) return { status: 429, code: 'cf-quota', error: msg };
+  if (/\b(3036|4006)\b|daily free allocation|neurons/i.test(msg)) return { status: 429, code: 'cf-quota', error: msg };
   if (/5035|workers paid|paid plan/i.test(msg)) return { status: 403, code: 'cf-paid-only', error: msg };
   if (/\b(8007|3030)\b|nsfw/i.test(msg)) return { status: 400, code: 'cf-nsfw', error: msg };
   if (/3040|capacity|overloaded/i.test(msg)) return { status: 503, code: 'cf-busy', error: msg };

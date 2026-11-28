@@ -238,3 +238,10 @@ test('cloudflare: 안전 필터(8007·3030·NSFW)는 길이 문제가 아니라 
   assert.equal(res.status, 400);
   assert.equal((await res.json()).code, 'cf-nsfw');
 });
+
+test('cloudflare: 4006(하루 한도 소진)도 한도 끝으로 본다', () => {
+  const e = toCfError(500, JSON.stringify({ error: 'AiError: 4006: you have used up your daily free allocation', code: 'cf-error' }));
+  assert.equal(e.code, 'cf-quota');
+  assert.equal(e.quotaConfirmed, true);
+  assert.equal(e.retryable, false);
+});

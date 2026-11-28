@@ -30,7 +30,8 @@ export function toCfError(status, bodyText = '') {
   } catch { detail = String(bodyText).slice(0, 200); }
   const short = detail ? ` (원문: ${String(detail).slice(0, 160)})` : '';
   if (status === 401) return new EngineError('Cloudflare Worker 토큰이 맞지 않습니다. 키 입력 창에서 APP_TOKEN 값을 다시 넣어 주세요.', { status, code: 'bad-key' });
-  if (code === 'cf-quota') {
+  // 4006: 하루 무료 한도 소진(커뮤니티 보고). 예전 Worker 코드여도 원문으로 알아봅니다.
+  if (code === 'cf-quota' || /\b(3036|4006)\b|daily free allocation/i.test(detail)) {
     const e = new EngineError('오늘 Cloudflare 무료 한도를 다 썼습니다. 한국 시간 오전 9시에 초기화됩니다. 다른 엔진으로 만들어 주세요.', { status, code: 'cf-quota' });
     e.quotaConfirmed = true;
     return e;
