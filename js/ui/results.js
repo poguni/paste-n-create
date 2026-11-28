@@ -1,16 +1,20 @@
-// 결과 툴바와 결과 격자 (DESIGN.md 6.4, 6.5). 키보드: 화살표 이동, S ★, Enter 확대, Delete 삭제
+// 결과 툴바와 비교 격자 (PRD F3, DESIGN.md 6.4, 6.5). 키보드: 화살표 이동, S ★, Enter 확대, Delete 삭제
+// 엔진별: 열 = 엔진·모델, 행 = 같은 엔진의 여러 장 / 프롬프트별: 행 묶음 = 프롬프트, 열 = 엔진. 엔진이 하나면 흐르는 격자.
 
 import { h, icon, replace, keepFocus } from '../dom.js';
 import { copy } from '../theme.js';
-import { fmtUsd } from '../cost.js';
+import { fmtUsd, isFreeEngine } from '../cost.js';
 
 const secs = (ms) => `${(ms / 1000).toFixed(1)}초`;
+const colKey = (r) => `${r.engine}:${r.model}`;
+const SIZES = [['s', '작', '작게'], ['m', '중', '중간'], ['l', '대', '크게']];
 
 export function mountResults({ toolbarEl, gridEl }, ctx) {
   const { state, actions } = ctx;
   const grid = h('div', { class: 'grid', role: 'list', 'aria-label': '생성 결과' });
   const empty = h('div', { class: 'empty' });
-  const cards = new Map(); // id -> { el, v, theme }
+  const cards = new Map(); // id -> { el, key }
+  const extras = new Map(); // 열 제목·프롬프트 묶음 제목: 내용 문자열 -> el
   let focusId = null;
 
   // 다른 엔진으로 메뉴
@@ -33,23 +37,86 @@ export function mountResults({ toolbarEl, gridEl }, ctx) {
     menu.querySelector('.menu-item')?.focus();
   }
 
-  function visible() {
+  /** 열(엔진·모델) 순서: 엔진 칩 순서, 목록에 없는 모델은 뒤에 */
+  function columnsOf(list) {
+    const order = ctx.engineOptions().map((o) => o.key);
+    const keys = [];
+    for (const r of list) { const k = colKey(r); if (!keys.includes(k)) keys.push(k); }
+    const rank = (k) => { const i = order.indexOf(k); return i < 0 ? order.length + keys.indexOf(k) : i; };
+    return keys.sort((a, b) => rank(a) - rank(b));
+  }
+
+  function filtered() {
     let list = state.results;
     if (state.starredOnly) list = list.filter((r) => r.starred);
-    if (state.groupBy === 'engine') {
-      const order = [];
-      for (const r of list) { const k = `${r.engine}:${r.model}`; if (!order.includes(k)) order.push(k); }
-      list = [...list].sort((a, b) => order.indexOf(`${a.engine}:${a.model}`) - order.indexOf(`${b.engine}:${b.model}`));
-    } else {
-      const order = [];
-      for (const r of list) if (!order.includes(r.finalPrompt)) order.push(r.finalPrompt);
-      list = [...list].sort((a, b) => order.indexOf(a.finalPrompt) - order.indexOf(b.finalPrompt));
-    }
+    if (state.engineFilter) list = list.filter((r) => colKey(r) === state.engineFilter);
     return list;
   }
 
+  /** 격자 배치. 돌려주는 items는 화면(DOM) 순서이며 행 우선입니다. col·row가 없으면 자동 배치. */
+  function layout(list) {
+    const cols = columnsOf(list);
+    const matrix = cols.length > 1;
+    const items = [];
+    const perCol = (rs) => cols.map((k) => rs.filter((r) => colKey(r) === k));
+    const pushRows = (per, row0) => {
+      const height = Math.max(1, ...per.map((a) => a.length));
+      for (let ri = 0; ri < height; ri++) per.forEach((a, ci) => { if (a[ri]) items.push({ type: 'card', r: a[ri], col: ci + 1, row: row0 + ri }); });
+      return height;
+    };
+    if (matrix) perCol(list).forEach((rs, ci) => items.push({ type: 'head', key: cols[ci], rs, col: ci + 1, row: 1 }));
+    if (state.groupBy === 'engine') {
+      if (!matrix) for (const r of list) items.push({ type: 'card', r });
+      else pushRows(perCol(list), 2);
+      return { matrix, cols, items };
+    }
+    const groups = [];
+    for (const r of list) {
+      let g = groups.find((x) => x.prompt === r.finalPrompt);
+      if (!g) groups.push((g = { prompt: r.finalPrompt, rs: [] }));
+      g.rs.push(r);
+    }
+    let row = 2;
+    for (const g of groups) {
+      items.push({ type: 'group', g, row: matrix ? row : 0 });
+      if (!matrix) { for (const r of g.rs) items.push({ type: 'card', r }); continue; }
+      row += 1 + pushRows(perCol(g.rs), row + 1);
+    }
+    return { matrix, cols, items };
+  }
+
+  function headEl(key, rs) {
+    const r = rs[0];
+    const free = isFreeEngine(r.engine);
+    const done = rs.filter((x) => x.status === 'done');
+    const usd = done.reduce((n, x) => n + (Number(x.costUsd) || 0), 0);
+    const neurons = r.engine === 'cloudflare' ? done.reduce((n, x) => n + (Number(x.neuronsPerImage) || 0), 0) : 0;
+    const sum = `${rs.length}장${free ? (neurons ? ` · 약 ${neurons}뉴런` : '') : ` · $${fmtUsd(usd)}`}`;
+    const id = `head|${key}|${r.provider}|${r.modelLabel}|${sum}`;
+    if (!extras.has(id)) {
+      extras.set(id, h('div', { class: 'col-head', 'aria-hidden': 'true', title: `${r.provider} · ${r.model}` },
+        h('span', { class: 'col-head-name' }, r.modelLabel),
+        h('span', { class: 'col-head-sub' },
+          h('span', { class: `badge ${free ? 'badge-free' : 'badge-paid'}` }, free ? '무료' : '유료'),
+          h('span', { class: 'col-head-provider' }, r.provider),
+          h('span', { class: 'col-head-sum num' }, sum))));
+    }
+    return extras.get(id);
+  }
+
+  function groupEl(g) {
+    const id = `group|${g.prompt}|${g.rs.length}`;
+    if (!extras.has(id)) {
+      extras.set(id, h('div', { class: 'prompt-group', 'aria-hidden': 'true', title: g.prompt },
+        h('span', { class: 'prompt-group-label' }, '프롬프트'),
+        h('span', { class: 'prompt-group-text' }, g.prompt || '(빈 프롬프트)'),
+        h('span', { class: 'prompt-group-count num' }, `${g.rs.length}장`)));
+    }
+    return extras.get(id);
+  }
+
   function costText(r) {
-    if (r.engine === 'openrouter-free') return '무료';
+    if (isFreeEngine(r.engine)) return '무료';
     if (r.status !== 'done') return '유료';
     return `$${fmtUsd(r.costUsd)}${r.costIsEstimate ? '(추정)' : ''}`;
   }
@@ -102,7 +169,7 @@ export function mountResults({ toolbarEl, gridEl }, ctx) {
     },
     h('div', { class: 'card-media' },
       body,
-      h('span', { class: 'card-badge', 'data-free': r.engine === 'openrouter-free' }, r.engine === 'openrouter-free' ? '무료' : '유료'),
+      h('span', { class: 'card-badge', 'data-free': isFreeEngine(r.engine) }, isFreeEngine(r.engine) ? '무료' : '유료'),
       h('div', { class: 'card-actions' }, actions1)),
     h('figcaption', { class: 'card-cap' },
       h('span', { class: 'cap-label' }, r.modelLabel),
@@ -119,34 +186,52 @@ export function mountResults({ toolbarEl, gridEl }, ctx) {
   }
 
   function update() {
-    const list = visible();
+    // 고른 엔진의 결과가 모두 지워졌으면 필터를 풉니다.
+    if (state.engineFilter && !state.results.some((r) => colKey(r) === state.engineFilter)) state.engineFilter = '';
+    const list = filtered();
     grid.dataset.bg = state.gridBg;
     if (!list.length) {
       replace(empty, state.results.length
         ? [h('b', null, '★ 표시한 결과가 없습니다.'), '카드의 ★을 누르거나 S 키로 고를 수 있습니다.']
-        : [h('b', null, '아직 결과가 없습니다.'), '위에서 프롬프트를 쓰고 엔진을 고른 뒤 [생성하기]를 누르세요. Ctrl+Enter로도 시작합니다.']);
+        : [h('b', null, '아직 결과가 없습니다.'), '위에서 프롬프트를 쓰고 엔진을 고른 뒤 [생성하기]를 누르세요. 여러 엔진을 고르면 나란히 비교합니다. Ctrl+Enter로도 시작합니다.']);
       replace(gridEl, empty);
       cards.clear();
       return;
     }
+    const lay = layout(list);
+    grid.dataset.layout = lay.matrix ? 'matrix' : 'flow';
+    grid.dataset.size = state.cardSize;
+    grid.style.setProperty('--cols', String(lay.cols.length));
     if (empty.isConnected || !grid.isConnected) replace(gridEl, grid);
     const theme = document.documentElement.dataset.theme;
     const active = document.activeElement;
     const activeId = active?.closest?.('.card')?.dataset.id;
     const seen = new Set();
-    const els = list.map((r) => {
-      seen.add(r.id);
-      const c = cards.get(r.id);
-      const key = `${r.v}|${r.id === state.currentId}|${theme}|${(focusId || state.currentId) === r.id}`;
-      if (c && c.key === key) return c.el;
-      const el = cardEl(r);
-      cards.set(r.id, { el, key });
+    const usedExtras = new Set();
+    const cardEls = [];
+    const els = lay.items.map((it) => {
+      let el;
+      if (it.type === 'card') {
+        const r = it.r;
+        seen.add(r.id);
+        const c = cards.get(r.id);
+        const key = `${r.v}|${r.id === state.currentId}|${theme}|${(focusId || state.currentId) === r.id}`;
+        if (c && c.key === key) el = c.el;
+        else { el = cardEl(r); cards.set(r.id, { el, key }); }
+        cardEls.push(el);
+      } else {
+        el = it.type === 'head' ? headEl(it.key, it.rs) : groupEl(it.g);
+        usedExtras.add(el);
+      }
+      el.style.gridColumn = it.type === 'group' ? '1 / -1' : it.col ? String(it.col) : '';
+      el.style.gridRow = it.row ? String(it.row) : '';
       return el;
     });
     for (const id of [...cards.keys()]) if (!seen.has(id)) cards.delete(id);
+    for (const [k, el] of [...extras]) if (!usedExtras.has(el)) extras.delete(k);
     const same = els.length === grid.children.length && els.every((x, i) => grid.children[i] === x);
     if (!same) grid.replaceChildren(...els);
-    if (!els.some((x) => x.tabIndex === 0)) els[0].tabIndex = 0;
+    if (!cardEls.some((x) => x.tabIndex === 0)) cardEls[0].tabIndex = 0;
     if (activeId && active && document.activeElement !== active) {
       // 같은 카드(새로 그려졌으면 새 요소)나 카드 안의 같은 버튼으로 초점을 돌려놓습니다.
       const card = cards.get(activeId)?.el;
@@ -155,19 +240,31 @@ export function mountResults({ toolbarEl, gridEl }, ctx) {
     }
   }
 
+  /** 화면에서 바로 위·아래 줄에 있는 카드 중 가로 위치가 가장 가까운 것(배치 방식과 상관없이 동작) */
+  function vertical(card, items, dir) {
+    const r0 = card.getBoundingClientRect();
+    const cx = r0.left + r0.width / 2;
+    const cand = items.filter((x) => x !== card).map((x) => ({ x, r: x.getBoundingClientRect() }))
+      .filter(({ r }) => (dir > 0 ? r.top >= r0.bottom - 1 : r.bottom <= r0.top + 1));
+    if (!cand.length) return card;
+    const edgeOf = (r) => (dir > 0 ? r.top : r.bottom);
+    const edge = dir > 0 ? Math.min(...cand.map((c) => edgeOf(c.r))) : Math.max(...cand.map((c) => edgeOf(c.r)));
+    const dist = (c) => Math.abs(c.r.left + c.r.width / 2 - cx);
+    return cand.filter((c) => Math.abs(edgeOf(c.r) - edge) < 4).reduce((b, c) => (dist(c) < dist(b) ? c : b)).x;
+  }
+
   // 키보드 조작
   grid.addEventListener('keydown', (e) => {
     const card = e.target.closest('.card');
     if (!card || e.target !== card) return;
-    const items = [...grid.children];
+    const items = [...grid.querySelectorAll(':scope > .card')];
     const i = items.indexOf(card);
-    const cols = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
     const id = card.dataset.id;
     let j = -1;
     if (e.key === 'ArrowRight') j = i + 1;
     else if (e.key === 'ArrowLeft') j = i - 1;
-    else if (e.key === 'ArrowDown') j = i + cols;
-    else if (e.key === 'ArrowUp') j = i - cols;
+    else if (e.key === 'ArrowDown') j = items.indexOf(vertical(card, items, 1));
+    else if (e.key === 'ArrowUp') j = items.indexOf(vertical(card, items, -1));
     else if (e.key === 's' || e.key === 'S') { e.preventDefault(); actions.toggleStar(id); return; }
     else if (e.key === 'Enter') { e.preventDefault(); actions.select(id); actions.zoom(id); return; }
     else if (e.key === ' ') { e.preventDefault(); actions.select(id); return; }
@@ -209,6 +306,13 @@ export function mountResults({ toolbarEl, gridEl }, ctx) {
     const starred = rs.filter((r) => r.starred).length;
     const status = [`완료 ${done}`, running && `생성 중 ${running}`, queued && `대기 ${queued}`, failed && `실패 ${failed}`].filter(Boolean).join(' · ');
     const bgBtn = (bg, label) => h('button', { type: 'button', class: 'bg-btn', dataset: { bg }, 'aria-label': label, title: label, 'aria-pressed': String(state.gridBg === bg), onclick: () => actions.setGridBg(bg) });
+    const cols = columnsOf(rs);
+    const colName = (k) => { const r = rs.find((x) => colKey(x) === k); return `${r.provider} · ${r.modelLabel}`; };
+    const filter = cols.length > 1 || state.engineFilter
+      ? h('select', { class: 'select select-sm', 'aria-label': '엔진 필터', 'data-fk': 'engine-filter', onchange: (e) => actions.setEngineFilter(e.target.value) },
+        h('option', { value: '' }, `모든 엔진 (${cols.length})`),
+        cols.map((k) => h('option', { value: k, selected: state.engineFilter === k }, colName(k))))
+      : null;
     keepFocus(toolbarEl, () => replace(toolbarEl,
       h('h2', { class: 'toolbar-title' }, copy('results', rs.length)),
       h('span', { class: 'toolbar-status num' }, rs.length ? status : ''),
@@ -216,6 +320,9 @@ export function mountResults({ toolbarEl, gridEl }, ctx) {
         h('div', { class: 'seg', role: 'group', 'aria-label': '보기 방식' },
           h('button', { type: 'button', 'aria-pressed': String(state.groupBy === 'engine'), onclick: () => actions.setGroupBy('engine') }, '엔진별'),
           h('button', { type: 'button', 'aria-pressed': String(state.groupBy === 'prompt'), onclick: () => actions.setGroupBy('prompt') }, '프롬프트별')),
+        filter,
+        h('div', { class: 'seg seg-size', role: 'group', 'aria-label': '카드 크기' },
+          SIZES.map(([v, t, label]) => h('button', { type: 'button', 'aria-pressed': String(state.cardSize === v), 'aria-label': `카드 ${label}`, title: `카드 ${label}`, onclick: () => actions.setCardSize(v) }, t))),
         h('div', { class: 'bg-switch', role: 'group', 'aria-label': '배경 색' }, bgBtn('checker', '체커보드 배경'), bgBtn('white', '흰 배경'), bgBtn('black', '검은 배경')),
         h('button', { type: 'button', class: 'btn btn-sm star-filter', 'aria-pressed': String(state.starredOnly), onclick: () => actions.toggleStarredOnly() }, `★만 보기${starred ? ` ${starred}` : ''}`),
         starred >= 2 ? h('button', { type: 'button', class: 'btn btn-sm', onclick: () => actions.compareStarred() }, '★ 나란히 보기') : null,
@@ -224,6 +331,7 @@ export function mountResults({ toolbarEl, gridEl }, ctx) {
 
   function render() {
     cards.clear();
+    extras.clear();
     toolbar();
     update();
   }

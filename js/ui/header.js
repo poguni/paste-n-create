@@ -11,11 +11,16 @@ const NAV = [
   { id: 'settings', label: '설정', icon: 'settings' },
 ];
 
-function meter({ label, short, value, ratio, kind }) {
+/** 이번 세션(화면에 있는 결과)에서 쓴 금액 */
+function sessionSpend(results, engine) {
+  return results.reduce((n, r) => n + (r.engine === engine && r.costUsd > 0 ? r.costUsd : 0), 0);
+}
+
+function meter({ label, short, value, ratio, kind, detail = '' }) {
   const shown = currentTheme() === 'clean' ? label : short;
   const pct = Math.max(0, Math.min(100, Math.round(ratio * 100)));
   const warn = ratio >= 0.8;
-  return h('div', { class: 'meter', dataset: { kind }, 'data-warn': warn, style: `--p:${pct}%`, role: 'group', 'aria-label': `${label} ${value}${warn ? ', 곧 한도' : ''}` },
+  return h('div', { class: 'meter', dataset: { kind }, 'data-warn': warn, style: `--p:${pct}%`, role: 'group', title: detail || null, 'aria-label': `${label} ${value}${detail ? `, ${detail}` : ''}${warn ? ', 곧 한도' : ''}` },
     h('span', { class: 'meter-donut', 'aria-hidden': 'true' }),
     h('span', { class: 'meter-top' },
       h('span', { class: 'meter-label' }, shown),
@@ -50,9 +55,9 @@ export function renderHeader(el, ctx) {
       }, icon(item.icon, 20), h('span', { class: 'nav-label' }, item.label)))),
     h('div', { class: 'header-right' },
       h('div', { class: 'meters' },
-        meter({ label: 'OpenRouter 이번 달', short: 'OpenRouter', value: `$${fmtUsd(or)} / $${fmtUsd(b.openrouterMonthlyUsd)}`, ratio: b.openrouterMonthlyUsd ? or / b.openrouterMonthlyUsd : 0, kind: 'paid' }),
-        meter({ label: 'Gemini 이번 달', short: 'Gemini', value: `$${fmtUsd(gm)} / $${fmtUsd(b.geminiMonthlyUsd)}`, ratio: b.geminiMonthlyUsd ? gm / b.geminiMonthlyUsd : 0, kind: 'paid' }),
-        meter({ label: 'Cloudflare 오늘', short: 'Cloudflare 오늘', value: `${Math.round((cf / CF_DAILY_NEURONS) * 100)}%`, ratio: cf / CF_DAILY_NEURONS, kind: 'free' }),
+        meter({ label: 'OpenRouter 이번 달', short: 'OpenRouter', value: `$${fmtUsd(or)} / $${fmtUsd(b.openrouterMonthlyUsd)}`, ratio: b.openrouterMonthlyUsd ? or / b.openrouterMonthlyUsd : 0, kind: 'paid', detail: `이번 세션 $${fmtUsd(sessionSpend(state.results, 'openrouter'))}` }),
+        meter({ label: 'Gemini 이번 달', short: 'Gemini', value: `$${fmtUsd(gm)} / $${fmtUsd(b.geminiMonthlyUsd)}`, ratio: b.geminiMonthlyUsd ? gm / b.geminiMonthlyUsd : 0, kind: 'paid', detail: `이번 세션 $${fmtUsd(sessionSpend(state.results, 'gemini'))} · 장당 가격표 기준 추정` }),
+        meter({ label: 'Cloudflare 오늘', short: 'Cloudflare 오늘', value: `${Math.round((cf / CF_DAILY_NEURONS) * 100)}%`, ratio: cf / CF_DAILY_NEURONS, kind: 'free', detail: `약 ${Math.round(cf).toLocaleString('en-US')} / ${CF_DAILY_NEURONS.toLocaleString('en-US')}뉴런 · 남은 양 약 ${Math.max(0, CF_DAILY_NEURONS - Math.round(cf)).toLocaleString('en-US')}뉴런 · 한국 시간 오전 9시 초기화 · 대시보드 실제 값과 다를 수 있음` }),
         meter({ label: 'OR 무료 오늘', short: 'OR 무료', value: `${orFree} / ${OR_FREE_DAILY_LIMIT}회`, ratio: orFree / OR_FREE_DAILY_LIMIT, kind: 'free' })),
       h('button', {
         class: 'icon-btn key-btn', type: 'button', dataset: { state: n ? 'some' : 'none' },

@@ -267,3 +267,5 @@
 
 /* 초점 표시는 어떤 테마·상태에서도 지우지 않습니다 (DESIGN.md 7장). ★ 표시는 그림자로 하고 초점은 바깥선으로 구분합니다. */
 [data-theme] .card:focus-visible { outline: 2px solid var(--focus); outline-offset: 5px; }
+[data-theme="cute"] .seg-size > button { padding: 6px 10px; }
+[data-theme="cute"] .toolbar .select-sm { width: 108px; }

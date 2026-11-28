@@ -1,11 +1,11 @@
 // 설정 화면과 일괄 생성 화면(M3 예정 안내)
 
 import { h, icon, replace } from '../dom.js';
-import { THEMES, SLOTS, ASPECTS, DEFAULT_OPENROUTER_MODELS } from '../settings.js';
+import { THEMES, SLOTS, ASPECTS, DEFAULT_OPENROUTER_MODELS, DEFAULT_GEMINI_MODELS, DEFAULT_CLOUDFLARE_MODELS, normalizeWorkerUrl } from '../settings.js';
 import { THEME_INFO } from '../theme.js';
 import { fetchEndpointsPricing, perImagePrice } from '../engines/openrouter.js';
 import { storageUsage } from '../store.js';
-import { fmtUsd } from '../cost.js';
+import { fmtUsd, CF_DAILY_NEURONS } from '../cost.js';
 import { toast } from './toast.js';
 
 const SAMPLE = {
@@ -16,6 +16,144 @@ const SAMPLE = {
 
 let catalogQuery = '';
 let showCatalog = false;
+let geminiList = null; // Gemini 키로 불러온 이미지 모델 [{ id, label }]
+let geminiLoading = false;
+let workerCode = ''; // worker/cf-image-proxy.js 내용(코드 보기를 열 때 불러옴)
+
+async function copyText(text, done) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(done);
+  } catch {
+    toast('클립보드에 복사하지 못했습니다. 브라우저의 클립보드 권한을 확인해 주세요.', { kind: 'error' });
+  }
+}
+
+async function loadWorkerCode() {
+  if (workerCode) return workerCode;
+  const res = await fetch('worker/cf-image-proxy.js', { cache: 'no-cache' });
+  if (!res.ok) throw new Error(String(res.status));
+  workerCode = await res.text();
+  return workerCode;
+}
+
+/** 공통 모델 표의 행 버튼(위·아래·삭제) */
+function rowActions(list, i, label, upd, path) {
+  const move = (d) => upd((x) => { const a = path(x); const j = i + d; if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; });
+  return h('div', { class: 'row-actions' },
+    h('button', { type: 'button', class: 'icon-btn', 'aria-label': `${label} 위로`, disabled: i === 0, onclick: () => move(-1) }, icon('up', 16)),
+    h('button', { type: 'button', class: 'icon-btn', 'aria-label': `${label} 아래로`, disabled: i === list.length - 1, onclick: () => move(1) }, icon('down', 16)),
+    h('button', { type: 'button', class: 'icon-btn btn-danger', 'aria-label': `${label} 삭제`, onclick: () => upd((x) => { path(x).splice(i, 1); }) }, icon('trash', 16)));
+}
+
+function geminiSection(ctx, upd) {
+  const { state, actions } = ctx;
+  const models = state.settings.engines.gemini.models;
+  const path = (x) => x.engines.gemini.models;
+  const rows = models.map((m, i) => h('tr', null,
+    h('td', null, h('input', { type: 'checkbox', checked: m.enabled, 'aria-label': `${m.label} 사용`, onchange: (e) => upd((x) => { path(x)[i].enabled = e.target.checked; }) })),
+    h('td', null, h('input', { class: 'input', value: m.label, 'aria-label': '표시 이름', onchange: (e) => upd((x) => { path(x)[i].label = e.target.value.trim() || m.id; }) })),
+    h('td', null, h('input', { class: 'input', value: m.id, 'aria-label': '모델 ID', spellcheck: 'false', onchange: (e) => upd((x) => { path(x)[i].id = e.target.value.trim().replace(/^models\//, '') || m.id; }) })),
+    h('td', null, h('input', { class: 'input cost-input num', type: 'number', min: '0', step: '0.001', value: String(m.unitCostUsd), 'aria-label': '장당 비용(달러)',
+      onchange: (e) => upd((x) => { path(x)[i].unitCostUsd = Math.max(0, Number(e.target.value) || 0); }) })),
+    h('td', null, rowActions(models, i, m.label, upd, path))));
+
+  const have = new Set(models.map((m) => m.id));
+  const listBox = geminiList ? h('div', { class: 'catalog-box' },
+    h('div', { class: 'section-desc' }, `이 키로 쓸 수 있는 이미지 모델 ${geminiList.length}개`),
+    h('div', { class: 'catalog-list' },
+      geminiList.length ? geminiList.map((m) => h('div', { class: 'catalog-item' },
+        h('span', null, m.label), h('code', null, m.id),
+        have.has(m.id) ? h('span', { class: 'badge' }, '추가됨') : h('button', {
+          type: 'button', class: 'btn btn-sm',
+          onclick: () => { upd((x) => path(x).push({ id: m.id, label: m.label, unitCostUsd: 0.039, enabled: true })); toast(`${m.id}를 추가했습니다. 장당 비용은 $0.039로 넣어 두었으니 가격표를 보고 고쳐 주세요.`); },
+        }, '추가')))
+        : h('div', { class: 'section-desc' }, '이미지 모델이 없습니다. 키의 프로젝트에서 Gemini API가 켜져 있는지 확인해 주세요.'))) : null;
+
+  return h('section', { class: 'section', 'aria-labelledby': 'set-gemini' },
+    h('div', { class: 'section-head' }, h('h2', { class: 'section-title', id: 'set-gemini' }, 'Gemini 모델'),
+      h('span', { class: 'section-desc' }, '이미지 모델은 무료 등급이 없어 결제가 연결된 키가 필요합니다. 비용은 장당 가격표 기준으로 기록합니다(추정). Gemini 2.5 Flash Image는 2027-03-15에 종료될 예정입니다.')),
+    h('table', { class: 'table' },
+      h('thead', null, h('tr', null, ['사용', '표시 이름', '모델 ID', '장당($)', ''].map((t) => h('th', null, t)))),
+      h('tbody', null, rows.length ? rows : h('tr', null, h('td', { colspan: '5', class: 'muted' }, '모델이 없습니다. 아래에서 추가해 주세요.')))),
+    h('div', { class: 'insp-row' },
+      h('button', { type: 'button', class: 'btn btn-sm', onclick: () => upd((x) => path(x).push({ id: 'gemini-model-id', label: '새 모델', unitCostUsd: 0.039, enabled: false })) }, icon('plus', 14), '직접 추가'),
+      h('button', {
+        type: 'button', class: 'btn btn-sm', disabled: geminiLoading,
+        onclick: async () => {
+          geminiLoading = true; upd(() => {});
+          const list = await actions.listGeminiModels();
+          geminiLoading = false;
+          if (list) geminiList = list;
+          upd(() => {});
+        },
+      }, geminiLoading ? '불러오는 중…' : 'Gemini에서 모델 ID 확인'),
+      h('button', { type: 'button', class: 'btn btn-sm', onclick: () => { if (confirm('Gemini 모델 목록을 기본값으로 되돌릴까요?')) upd((x) => { x.engines.gemini.models = DEFAULT_GEMINI_MODELS.map((m) => ({ ...m })); }); } }, '기본값으로 되돌리기')),
+    listBox);
+}
+
+function cloudflareSection(ctx, upd) {
+  const { state, actions } = ctx;
+  const cf = state.settings.engines.cloudflare;
+  const models = cf.models;
+  const path = (x) => x.engines.cloudflare.models;
+  const origin = location.origin;
+  const rows = models.map((m, i) => h('tr', null,
+    h('td', null, h('input', { type: 'checkbox', checked: m.enabled, 'aria-label': `${m.label} 사용`, onchange: (e) => upd((x) => { path(x)[i].enabled = e.target.checked; }) })),
+    h('td', null, h('input', { class: 'input', value: m.label, 'aria-label': '표시 이름', onchange: (e) => upd((x) => { path(x)[i].label = e.target.value.trim() || m.id; }) })),
+    h('td', null, h('input', { class: 'input', value: m.id, 'aria-label': '모델 ID', spellcheck: 'false', onchange: (e) => upd((x) => { path(x)[i].id = e.target.value.trim() || m.id; }) })),
+    h('td', null, h('input', { class: 'input cost-input num', type: 'number', min: '0', step: '1', value: String(m.neuronsPerImage), 'aria-label': '장당 뉴런(추정)',
+      onchange: (e) => upd((x) => { path(x)[i].neuronsPerImage = Math.max(0, Math.round(Number(e.target.value) || 0)); }) })),
+    h('td', null, h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: m.squareOnly, onchange: (e) => upd((x) => { path(x)[i].squareOnly = e.target.checked; }) }), '정사각형만')),
+    h('td', null, rowActions(models, i, m.label, upd, path))));
+
+  const codePre = h('pre', { class: 'code-box', tabindex: '0', 'aria-label': 'Worker 코드' }, '불러오는 중…');
+  const details = h('details', { class: 'guide-code', ontoggle: async (e) => {
+    if (!e.currentTarget.open) return;
+    try { codePre.textContent = await loadWorkerCode(); } catch { codePre.textContent = '코드를 불러오지 못했습니다. 저장소의 worker/cf-image-proxy.js 파일을 열어 복사해 주세요.'; }
+  } }, h('summary', null, 'Worker 코드 보기'), codePre);
+
+  const step = (...c) => h('li', null, ...c);
+  const guide = h('ol', { class: 'guide' },
+    step('Cloudflare 대시보드 → ', h('b', null, 'Workers & Pages'), ' → 만들기 → Worker(Hello World)로 새 Worker를 만듭니다.'),
+    step('편집 화면에 아래 코드를 붙여 넣고 배포합니다. ',
+      h('button', { type: 'button', class: 'btn btn-sm', onclick: async () => {
+        try { await copyText(await loadWorkerCode(), 'Worker 코드를 복사했습니다.'); } catch { toast('코드를 불러오지 못했습니다. 저장소의 worker/cf-image-proxy.js 파일을 열어 복사해 주세요.', { kind: 'error' }); }
+      } }, icon('copy', 14), '코드 복사')),
+    step('Worker 설정 → 바인딩 → ', h('b', null, 'Workers AI'), '를 추가하고 변수 이름을 ', h('code', null, 'AI'), '로 합니다.'),
+    step('Worker 설정 → 변수와 비밀에 두 값을 넣습니다.',
+      h('ul', null,
+        h('li', null, h('code', null, 'APP_TOKEN'), ': 앱 접속용 비밀번호. 반드시 "비밀(Secret)"로 저장합니다. 길고 짐작하기 어려운 값으로 만드세요.'),
+        h('li', null, h('code', null, 'ALLOWED_ORIGINS'), ': 이 앱 주소. 지금 주소는 ', h('code', null, origin), ' ',
+          h('button', { type: 'button', class: 'btn btn-sm', onclick: () => copyText(origin, '앱 주소를 복사했습니다.') }, icon('copy', 14), '복사'),
+          ' (여러 개면 쉼표로 구분. 예: GitHub Pages 주소와 http://localhost:8000)'))),
+    step('Worker 주소(', h('code', null, 'https://이름.계정.workers.dev'), ')를 아래 칸에 넣고, 키 입력 창에 APP_TOKEN 값을 넣어 [연결 확인]을 누릅니다.'));
+
+  const urlInput = h('input', {
+    class: 'input', type: 'url', value: cf.workerUrl, placeholder: 'https://pnc-image.이름.workers.dev', spellcheck: 'false', id: 'cf-url', 'aria-describedby': 'cf-url-note',
+    onchange: (e) => {
+      const raw = e.target.value.trim();
+      const v = normalizeWorkerUrl(raw);
+      if (raw && !v) { toast('Worker 주소는 https://로 시작해야 합니다(내 컴퓨터는 http://localhost 허용). 주소 뒤의 ?나 #은 빼 주세요.', { kind: 'error' }); return; }
+      upd((x) => { x.engines.cloudflare.workerUrl = v; });
+    },
+  });
+
+  return h('section', { class: 'section', 'aria-labelledby': 'set-cf' },
+    h('div', { class: 'section-head' }, h('h2', { class: 'section-title', id: 'set-cf' }, 'Cloudflare Workers AI'),
+      h('span', { class: 'section-desc' }, `무료 플랜은 하루 ${CF_DAILY_NEURONS.toLocaleString('en-US')}뉴런(한국 시간 오전 9시 초기화)까지 쓸 수 있고, 넘으면 요청이 실패할 뿐 요금은 나가지 않습니다. 브라우저에서 바로 부를 수 없어 내 계정에 작은 Worker(중계 서버)를 하나 만들어 씁니다.`)),
+    guide, details,
+    h('div', { class: 'form-row' },
+      h('label', { class: 'field', style: 'flex:1', for: 'cf-url' }, 'Worker 주소(비밀 아님, 설정에 저장)', urlInput),
+      h('button', { type: 'button', class: 'btn btn-sm', onclick: () => actions.openKeys({ focus: 'cloudflare' }) }, icon('lock', 14), '토큰 넣고 연결 확인')),
+    h('p', { class: 'section-desc', id: 'cf-url-note' }, 'APP_TOKEN은 키와 같이 저장하지 않고 이 탭의 메모리에만 둡니다. 뉴런은 가격표 계산식으로 추정하므로 대시보드의 실제 사용량과 다를 수 있습니다.'),
+    h('table', { class: 'table' },
+      h('thead', null, h('tr', null, ['사용', '표시 이름', '모델 ID', '장당 뉴런', '비율', ''].map((t) => h('th', null, t)))),
+      h('tbody', null, rows.length ? rows : h('tr', null, h('td', { colspan: '6', class: 'muted' }, '모델이 없습니다.')))),
+    h('div', { class: 'insp-row' },
+      h('button', { type: 'button', class: 'btn btn-sm', onclick: () => upd((x) => path(x).push({ id: '@cf/black-forest-labs/', label: '새 모델', neuronsPerImage: 100, squareOnly: false, enabled: false })) }, icon('plus', 14), '직접 추가'),
+      h('button', { type: 'button', class: 'btn btn-sm', onclick: () => { if (confirm('Cloudflare 모델 목록을 기본값으로 되돌릴까요?')) upd((x) => { x.engines.cloudflare.models = DEFAULT_CLOUDFLARE_MODELS.map((m) => ({ ...m })); }); } }, '기본값으로 되돌리기')));
+}
 
 export function renderPage(el, ctx) {
   if (ctx.state.view === 'batch') return renderBatch(el, ctx);
@@ -145,9 +283,9 @@ function renderSettings(el, ctx) {
       h('label', { class: 'field' }, '엔진을 켤 때 기본 장 수',
         h('select', { class: 'select', onchange: (e) => upd((x) => { x.defaults.count = Number(e.target.value); }, { rerender: false }) },
           [1, 2, 3, 4].map((n) => h('option', { value: String(n), selected: s.defaults.count === n }, `${n}장`)))),
-      h('label', { class: 'field' }, 'OpenRouter 동시 요청 수',
-        h('select', { class: 'select', onchange: (e) => upd((x) => { x.defaults.concurrency.openrouter = Number(e.target.value); }, { rerender: false }) },
-          [1, 2, 3, 4].map((n) => h('option', { value: String(n), selected: s.defaults.concurrency.openrouter === n }, `${n}개`)))),
+      [['openrouter', 'OpenRouter'], ['gemini', 'Gemini'], ['cloudflare', 'Cloudflare']].map(([k, name]) => h('label', { class: 'field' }, `${name} 동시 요청 수`,
+        h('select', { class: 'select', onchange: (e) => upd((x) => { x.defaults.concurrency[k] = Number(e.target.value); }, { rerender: false }) },
+          [1, 2, 3, 4].map((n) => h('option', { value: String(n), selected: s.defaults.concurrency[k] === n }, `${n}개`))))),
       h('span', { class: 'section-desc' }, `비율은 프리셋을 고를 때 정해집니다(지원 비율: ${ASPECTS.join(', ')}).`)));
 
   const storageInfo = h('span', { class: 'section-desc' }, '저장 공간 확인 중…');
@@ -162,6 +300,6 @@ function renderSettings(el, ctx) {
 
   replace(el, h('div', { class: 'page-inner' },
     h('h1', { class: 'page-title' }, '설정'),
-    themeSection, keySection, modelSection, freeSection, budgetSection, defaultsSection, sessionSection,
-    h('p', { class: 'section-desc' }, 'Gemini·Cloudflare 엔진 설정은 M2, 프리셋 관리는 M3, 이름 규칙은 M4, 설정 백업은 이후 단계에서 추가됩니다.')));
+    themeSection, keySection, modelSection, freeSection, geminiSection(ctx, upd), cloudflareSection(ctx, upd), budgetSection, defaultsSection, sessionSection,
+    h('p', { class: 'section-desc' }, 'Gemini 배치 모드와 프리셋 관리는 M3, 이름 규칙은 M4, 설정 백업은 이후 단계에서 추가됩니다.')));
 }

@@ -3,7 +3,7 @@
 
 import { h, icon, replace } from '../dom.js';
 import { copy } from '../theme.js';
-import { fmtUsd } from '../cost.js';
+import { fmtUsd, isFreeEngine } from '../cost.js';
 
 export function renderInspector(el, ctx) {
   const { state, actions } = ctx;
@@ -31,11 +31,14 @@ export function renderInspector(el, ctx) {
   const preview = h('div', { class: 'insp-preview' },
     done ? h('img', { src: ctx.urlFor(r), alt: `${r.modelLabel} 결과 미리보기` }) : r.status === 'failed' ? h('span', { class: 'insp-error', role: 'alert' }, r.error) : h('span', { class: 'muted' }, '생성이 끝나면 여기에 보입니다.'));
 
-  const cost = r.engine === 'openrouter-free' ? '무료' : r.costUsd == null ? '–' : `$${fmtUsd(r.costUsd)}${r.costIsEstimate ? ' (추정)' : ''}`;
+  const cost = r.engine === 'cloudflare' ? `무료 · 약 ${r.neuronsPerImage || 0}뉴런(추정)`
+    : isFreeEngine(r.engine) ? '무료' : r.costUsd == null ? '–' : `$${fmtUsd(r.costUsd)}${r.costIsEstimate ? ' (추정)' : ''}`;
+  // 엔진이 지원하지 않는 비율은 가까운 비율로 만듭니다. 자르기는 후처리(M4)에서 합니다.
+  const aspectNote = done && r.sentAspect && r.sentAspect !== r.aspect ? ` → ${r.sentAspect}로 생성` : '';
   const info = h('dl', { class: 'insp-info' },
     h('dt', null, '엔진'), h('dd', null, `${r.provider} · ${r.modelLabel}`),
     h('dt', null, '모델 ID'), h('dd', null, r.model),
-    h('dt', null, '크기'), h('dd', { class: 'num' }, done ? `${r.width} × ${r.height}` : '–', ` · 요청 비율 ${r.aspect}`),
+    h('dt', null, '크기'), h('dd', { class: 'num' }, done ? `${r.width} × ${r.height}` : '–', ` · 요청 비율 ${r.aspect}${aspectNote}`),
     h('dt', null, '시간'), h('dd', { class: 'num' }, r.durationMs ? `${(r.durationMs / 1000).toFixed(1)}초` : '–'),
     h('dt', null, '비용'), h('dd', { class: 'num' }, cost));
 

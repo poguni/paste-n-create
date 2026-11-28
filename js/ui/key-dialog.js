@@ -5,19 +5,20 @@ import { h, icon, replace } from '../dom.js';
 import * as keys from '../keys.js';
 import { createOpenRouterAdapter } from '../engines/openrouter.js';
 import { createGeminiAdapter } from '../engines/gemini.js';
+import { createCloudflareAdapter } from '../engines/cloudflare.js';
 
 const ROWS = [
   { id: 'openrouter', label: 'OpenRouter', hint: '사용 한도를 건 전용 키 권장', placeholder: 'sk-or-v1-…' },
-  { id: 'gemini', label: 'Gemini', hint: '생성은 다음 단계(M2)에서 연결', placeholder: 'AIza…' },
-  { id: 'cloudflare', label: 'Cloudflare Worker 토큰', hint: 'Worker 연결은 다음 단계(M2)', placeholder: 'APP_TOKEN 값' },
+  { id: 'gemini', label: 'Gemini', hint: '결제가 연결된 프로젝트의 키(이미지 모델은 무료 등급 없음)', placeholder: 'AIza…' },
+  { id: 'cloudflare', label: 'Cloudflare Worker 토큰', hint: 'Worker의 APP_TOKEN 값. Worker 주소는 설정에 저장', placeholder: 'APP_TOKEN 값' },
 ];
 
 /** 임시 값으로 연결을 확인합니다(확인만 하고 저장하지 않음). */
-async function check(id, value) {
+async function check(id, value, getWorkerUrl) {
   const getKey = () => value;
   if (id === 'openrouter') return createOpenRouterAdapter({ getKey }).checkConnection();
   if (id === 'gemini') return createGeminiAdapter({ getKey }).checkConnection();
-  return { ok: false, message: 'Worker 주소 설정과 연결 확인은 다음 단계(M2)에서 추가됩니다.' };
+  return createCloudflareAdapter({ getKey, getWorkerUrl }).checkConnection();
 }
 
 let current = null; // { dlg, promise }
@@ -32,7 +33,7 @@ export function openKeyDialog(opts = {}) {
   return promise;
 }
 
-function buildKeyDialog(dlg, { focus = 'openrouter', reason = '' }) {
+function buildKeyDialog(dlg, { focus = 'openrouter', reason = '', getWorkerUrl = () => '' }) {
 
   const inputs = new Map();
   const msgs = new Map();
@@ -41,13 +42,14 @@ function buildKeyDialog(dlg, { focus = 'openrouter', reason = '' }) {
     const msg = h('div', { class: 'key-msg', role: 'status' });
     msgs.set(r.id, msg);
     const wrap = h('div', { class: 'key-row' },
-      h('div', { class: 'key-row-label' }, r.label, h('small', null, r.hint)));
+      h('div', { class: 'key-row-label' }, r.label, h('small', null, r.hint),
+        r.id === 'cloudflare' ? h('small', null, getWorkerUrl() ? `Worker 주소: ${getWorkerUrl()}` : 'Worker 주소가 아직 없습니다. 설정 > Cloudflare에서 넣어 주세요.') : null));
     if (keys.hasKey(r.id)) {
       wrap.append(h('div', { class: 'key-line' },
         h('span', { class: 'key-set' }, `입력됨 · ${keys.maskKey(r.id)}`),
         h('button', { type: 'button', class: 'btn btn-sm', onclick: async () => {
           msg.textContent = '확인 중…'; msg.removeAttribute('data-ok');
-          const res = await check(r.id, keys.getKey(r.id));
+          const res = await check(r.id, keys.getKey(r.id), getWorkerUrl);
           msg.textContent = res.message; msg.dataset.ok = String(res.ok);
         } }, '연결 확인'),
         h('button', { type: 'button', class: 'btn btn-sm', onclick: () => { keys.clearKey(r.id); rebuild(); } }, '지우기')), msg);
@@ -73,7 +75,7 @@ function buildKeyDialog(dlg, { focus = 'openrouter', reason = '' }) {
         const v = input.value.trim();
         if (!v) { msg.textContent = '키를 먼저 넣어 주세요.'; msg.dataset.ok = 'false'; return; }
         msg.textContent = '확인 중…'; msg.removeAttribute('data-ok');
-        const res = await check(r.id, v);
+        const res = await check(r.id, v, getWorkerUrl);
         msg.textContent = res.message; msg.dataset.ok = String(res.ok);
       } }, '연결 확인')), msg);
     return wrap;

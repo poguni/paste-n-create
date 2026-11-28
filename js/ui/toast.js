@@ -4,12 +4,12 @@ import { h, icon } from '../dom.js';
 
 let box = null;
 
-export function toast(message, { kind = 'info', action = null } = {}) {
+export function toast(message, { kind = 'info', action = null, onClose = null } = {}) {
   if (!box) {
     box = h('div', { class: 'toasts', role: 'region', 'aria-label': '알림' });
     document.body.append(box);
   }
-  const close = () => el.remove();
+  const close = () => { if (!el.isConnected) return; el.remove(); onClose?.(); };
   const el = h('div', { class: 'toast', dataset: { kind }, role: kind === 'error' ? 'alert' : 'status' },
     kind === 'error' ? h('span', { class: 'toast-icon' }, icon('warn', 18)) : null,
     h('span', { class: 'toast-msg' }, message),

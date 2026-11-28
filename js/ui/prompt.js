@@ -51,6 +51,12 @@ export function mountPrompt(el, ctx) {
     countMenu.querySelector('[aria-checked="true"]')?.focus();
   }
 
+  function chipTitle(o) {
+    const cost = o.engine === 'cloudflare' ? ` · 장당 약 ${o.neuronsPerImage}뉴런`
+      : o.free ? '' : ` · 장당 약 $${fmtUsd(o.unitCostUsd)}${o.costIsEstimate ? '(추정)' : ''}`;
+    return `${o.provider} · ${o.model}${cost}${o.hint ? ` · ${o.hint}` : ''}`;
+  }
+
   function chip(o) {
     const n = state.counts[o.key] || 0;
     const selected = n > 0 && !o.disabled;
@@ -58,7 +64,7 @@ export function mountPrompt(el, ctx) {
     return h('div', { class: 'chip', 'data-selected': selected, 'data-free': o.free, 'data-disabled': o.disabled },
       h('button', {
         type: 'button', class: 'chip-main', 'aria-pressed': String(selected), disabled: o.disabled, 'data-fk': `main:${o.key}`,
-        title: o.disabled ? `${o.label}: ${badgeText}` : `${o.provider} · ${o.model}${o.free ? '' : ` · 장당 약 $${fmtUsd(o.unitCostUsd)}${o.costIsEstimate ? '(추정)' : ''}`}`,
+        title: o.disabled ? `${o.provider} ${o.label}: ${o.hint || badgeText}` : chipTitle(o),
         onclick: () => actions.toggleEngine(o.key),
       },
       h('span', { class: 'chip-dot', 'aria-hidden': 'true' }),
@@ -87,6 +93,7 @@ export function mountPrompt(el, ctx) {
     genReason.textContent = chk.reason || '';
     const parts = [h('span', null, '예상 ', h('b', null, `$${fmtUsd(chk.estimate.usd)}`), chk.estimate.hasEstimate ? ' (추정 포함)' : '')];
     if (chk.estimate.orFree) parts.push(h('br'), `무료 ${chk.estimate.orFree}회 사용`);
+    if (chk.estimate.cfNeurons) parts.push(h('br'), `Cloudflare 약 ${chk.estimate.cfNeurons.toLocaleString('en-US')}뉴런`);
     replace(estimateEl, parts);
   }
 

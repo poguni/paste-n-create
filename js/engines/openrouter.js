@@ -1,10 +1,10 @@
 // OpenRouter 어댑터 (E1 유료, E2 무료). Images API: POST /api/v1/images (docs/m0-research.md 1장)
 // 키는 getKey('openrouter')로만 받아 Authorization 헤더에 넣습니다. 다른 주소에는 보내지 않습니다.
 
-import { EngineError } from '../queue.js';
+import { EngineError, withTimeout, REQUEST_TIMEOUT_MS } from '../queue.js';
 
 export const OR_BASE = 'https://openrouter.ai/api/v1';
-export const REQUEST_TIMEOUT_MS = 120_000;
+export { REQUEST_TIMEOUT_MS };
 
 /** 'W:H' 문자열을 비율 숫자로. 'auto' 등은 NaN */
 function ratio(a) {
@@ -34,6 +34,14 @@ export function buildImageRequest({ model, prompt, aspect, transparent = false }
     if (params.includes('output_format')) body.output_format = 'png';
   }
   return body;
+}
+
+/** base64 앞부분으로 이미지 형식을 짐작합니다. */
+export function sniffB64Mime(b64, fallback = 'image/png') {
+  if (b64.startsWith('/9j/')) return 'image/jpeg';
+  if (b64.startsWith('iVBOR')) return 'image/png';
+  if (b64.startsWith('UklGR')) return 'image/webp';
+  return fallback;
 }
 
 export function b64ToBlob(b64, mime = 'image/png') {
@@ -76,17 +84,15 @@ export function toEngineError(status, bodyText = '', retryAfter = null) {
   return new EngineError(`알 수 없는 오류(HTTP ${status})가 났습니다.${short}`, { status });
 }
 
-/** 사용자 취소 신호와 120초 시간 제한을 합칩니다. */
-function withTimeout(signal) {
-  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
-  return signal ? AbortSignal.any([signal, timeout]) : timeout;
-}
-
 function mapFetchFailure(err, signal) {
   if (err instanceof EngineError) return err;
-  if (signal?.aborted) return new EngineError('취소했습니다.', { code: 'aborted' });
+  // fetch를 부른 뒤의 취소·끊김은 제공사가 이미 생성해 청구했을 수 있습니다.
+  // 두 번 청구되지 않게 자동으로 다시 보내지 않고, 예상 금액을 사용량에 넣습니다(안전한 쪽).
+  if (signal?.aborted) return new EngineError('취소했습니다. 이미 생성 중이었다면 비용이 청구되었을 수 있어 예상 금액을 사용량에 넣었습니다.', { code: 'aborted', charged: true });
   if (err?.name === 'TimeoutError') return new EngineError('120초 안에 응답이 없어 중단했습니다. 제공사에서 생성이 끝났다면 비용이 청구되었을 수 있습니다. 다시 시도하거나 다른 엔진을 써 주세요.', { code: 'timeout', charged: true });
-  return new EngineError('인터넷 연결을 확인해 주세요. 잠시 후 다시 시도합니다.', { retryable: true, code: 'network' });
+  // 오프라인이면 요청이 나가지 않았으므로 안전하게 다시 시도합니다.
+  if (globalThis.navigator?.onLine === false) return new EngineError('인터넷 연결이 끊겼습니다. 연결되면 다시 시도합니다.', { retryable: true, code: 'network' });
+  return new EngineError('응답을 받기 전에 연결이 끊겼습니다. 요청이 이미 처리돼 비용이 청구되었을 수 있어 자동으로 다시 보내지 않았습니다. 확인 후 [다시 시도]를 눌러 주세요.', { code: 'network', charged: true });
 }
 
 /**
@@ -163,7 +169,7 @@ export function createOpenRouterAdapter({ getKey, getCatalog = () => null, fetch
         const remain = typeof d.limit_remaining === 'number' ? ` · 키 남은 한도 $${d.limit_remaining.toFixed(2)}` : ' · 키 한도 없음(전용 한도 키 권장)';
         return { ok: true, message: `연결됨${remain}` };
       } catch (err) {
-        return { ok: false, message: mapFetchFailure(err).message };
+        return { ok: false, message: err?.name === 'TimeoutError' ? '15초 안에 응답이 없습니다. 잠시 후 다시 확인해 주세요.' : '인터넷 연결을 확인해 주세요.' };
       }
     },
   };

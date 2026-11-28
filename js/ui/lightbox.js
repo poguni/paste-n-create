@@ -1,7 +1,7 @@
 // 확대 보기 (PRD F3, 10.2): 1장 크게 보기, ★ 2~4장 나란히 보기, 배경 색 전환. Esc로 닫기
 
 import { h, icon, replace } from '../dom.js';
-import { fmtUsd } from '../cost.js';
+import { fmtUsd, isFreeEngine } from '../cost.js';
 
 export function openLightbox({ items, urlFor, bg = 'checker' }) {
   const dlg = h('dialog', { class: 'lightbox', 'aria-labelledby': 'lb-title' });
@@ -12,7 +12,7 @@ export function openLightbox({ items, urlFor, bg = 'checker' }) {
   const cap = (r) => [
     r.modelLabel,
     r.width ? `${r.width}×${r.height}` : '',
-    r.engine === 'openrouter-free' ? '무료' : `$${fmtUsd(r.costUsd)}${r.costIsEstimate ? '(추정)' : ''}`,
+    isFreeEngine(r.engine) ? '무료' : `$${fmtUsd(r.costUsd)}${r.costIsEstimate ? '(추정)' : ''}`,
     r.durationMs ? `${(r.durationMs / 1000).toFixed(1)}초` : '',
   ].filter(Boolean).join(' · ');
 

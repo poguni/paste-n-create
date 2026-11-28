@@ -15,6 +15,14 @@ export class EngineError extends Error {
   }
 }
 
+export const REQUEST_TIMEOUT_MS = 120_000;
+
+/** 사용자 취소 신호와 120초 시간 제한을 합칩니다. */
+export function withTimeout(signal, ms = REQUEST_TIMEOUT_MS) {
+  const timeout = AbortSignal.timeout(ms);
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
+
 export const RETRY_DELAYS_MS = Object.freeze([2000, 4000, 8000]);
 
 const defaultSleep = (ms, signal) =>

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import * as keys from '../js/keys.js';
-import { normalizeSettings, defaultSettings } from '../js/settings.js';
+import { normalizeWorkerUrl, normalizeSettings, defaultSettings } from '../js/settings.js';
 import { addUsage, emptyUsage, estimatePicks, checkBudget, reservedOf, monthSpend, orFreeToday, fmtUsd } from '../js/cost.js';
 import { withRetry, createLimiter, EngineError } from '../js/queue.js';
 import { composePrompt, DEFAULT_PRESETS } from '../js/presets.js';
@@ -51,7 +51,7 @@ test('cost: 사용량을 달·날짜별로 더하고 예산을 넘으면 막는�
 
   const settings = normalizeSettings({});
   const est = estimatePicks([{ engine: 'openrouter', unitCostUsd: 0.05, count: 2, costIsEstimate: true }, { engine: 'openrouter-free', count: 1 }]);
-  assert.deepEqual(est, { usd: 0.1, orFree: 1, images: 3, paidImages: 2, hasEstimate: true });
+  assert.deepEqual(est, { usd: 0.1, byEngine: { openrouter: 0.1, gemini: 0 }, paidByEngine: { openrouter: 2, gemini: 0 }, orFree: 1, cfNeurons: 0, images: 3, paidImages: 2, hasEstimate: true });
   const over = checkBudget({ usage: u, settings, estimate: est, d });
   assert.equal(over.ok, false);
   assert.match(over.reason, /한도/);
@@ -119,7 +119,7 @@ test('cost: 진행 중인 요청의 예상분까지 세어 연달아 눌러도 �
   const one = estimatePicks([{ engine: 'openrouter', unitCostUsd: 0.05, count: 1 }]);
   assert.equal(checkBudget({ usage, settings, estimate: one, d }).ok, true);
   const reserved = reservedOf([{ status: 'running', engine: 'openrouter', unitCostUsd: 0.05 }, { status: 'done', engine: 'openrouter', unitCostUsd: 9 }]);
-  assert.deepEqual(reserved, { usd: 0.05, orFree: 0 });
+  assert.deepEqual(reserved, { usd: 0.05, byEngine: { openrouter: 0.05, gemini: 0 }, orFree: 0, cfNeurons: 0 });
   assert.equal(checkBudget({ usage, settings, estimate: one, reserved, d }).ok, false);
   const freeRes = reservedOf([{ status: 'queued', engine: 'openrouter-free' }]);
   const u2 = { ...emptyUsage(), orFree: { '2026-11-27': 49 } };
@@ -139,4 +139,59 @@ test('queue: 생성 뒤 실패(charged)는 재시도하지 않는다', async () 
   let calls = 0;
   await assert.rejects(withRetry(async () => { calls++; throw new EngineError('받기 실패', { charged: true, code: 'download-failed' }); }, { sleep: async () => {} }));
   assert.equal(calls, 1);
+});
+
+test('cost: Gemini는 OpenRouter와 따로 월 한도를 센다', () => {
+  const d = new Date('2026-11-27T03:00:00Z');
+  const settings = normalizeSettings({ budget: { openrouterMonthlyUsd: 3, geminiMonthlyUsd: 1 } });
+  const usage = addUsage(emptyUsage(), { engine: 'gemini', usd: 0.98 }, d);
+  const gm = estimatePicks([{ engine: 'gemini', unitCostUsd: 0.039, count: 1 }]);
+  assert.equal(gm.byEngine.gemini, 0.039);
+  const over = checkBudget({ usage, settings, estimate: gm, d });
+  assert.equal(over.ok, false);
+  assert.match(over.reason, /Gemini 앱 한도/);
+  const orOnly = estimatePicks([{ engine: 'openrouter', unitCostUsd: 0.05, count: 1 }]);
+  assert.equal(checkBudget({ usage, settings, estimate: orOnly, d }).ok, true, 'Gemini를 많이 써도 OpenRouter는 막지 않음');
+  const reserved = reservedOf([{ status: 'running', engine: 'gemini', unitCostUsd: 0.039 }]);
+  assert.equal(reserved.byEngine.gemini, 0.039);
+  const small = estimatePicks([{ engine: 'gemini', unitCostUsd: 0.001, count: 1 }]);
+  assert.equal(checkBudget({ usage, settings, estimate: small, d }).ok, true);
+  assert.equal(checkBudget({ usage, settings, estimate: small, reserved, d }).ok, false, '진행 중인 Gemini 요청도 센다');
+});
+
+test('cost: Cloudflare 뉴런은 금액 0, 하루 10,000뉴런을 넘으면 막는다', () => {
+  const d = new Date('2026-11-27T03:00:00Z');
+  const settings = normalizeSettings({});
+  const est = estimatePicks([{ engine: 'cloudflare', neuronsPerImage: 58, count: 4 }]);
+  assert.equal(est.usd, 0);
+  assert.equal(est.paidImages, 0);
+  assert.equal(est.cfNeurons, 232);
+  let u = addUsage(emptyUsage(), { engine: 'cloudflare', neurons: 9800 }, d);
+  assert.equal(checkBudget({ usage: u, settings, estimate: est, d }).ok, false);
+  assert.match(checkBudget({ usage: u, settings, estimate: est, d }).reason, /Cloudflare 오늘 무료 한도/);
+  u = addUsage(emptyUsage(), { engine: 'cloudflare', neurons: 9700 }, d);
+  assert.equal(checkBudget({ usage: u, settings, estimate: est, d }).ok, true);
+  const reserved = reservedOf([{ status: 'queued', engine: 'cloudflare', neuronsPerImage: 104 }]);
+  assert.equal(reserved.cfNeurons, 104);
+  assert.equal(checkBudget({ usage: u, settings, estimate: est, reserved, d }).ok, false, '진행 중 뉴런도 센다');
+  assert.equal(checkBudget({ usage: u, settings, estimate: est, d: new Date('2026-11-28T03:00:00Z') }).ok, true, 'UTC 날짜가 바뀌면 초기화');
+});
+
+test('settings: Gemini·Cloudflare 모델과 Worker 주소를 바로잡는다', () => {
+  const s = normalizeSettings({ engines: {
+    gemini: { models: [{ id: 'models/gemini-x', unitCostUsd: '-1' }, { id: '' }] },
+    cloudflare: { workerUrl: 'http://evil.example', models: [{ id: '@cf/black-forest-labs/flux-1-schnell', neuronsPerImage: '58.4' }] },
+  } });
+  assert.deepEqual(s.engines.gemini.models, [{ id: 'gemini-x', label: 'models/gemini-x', unitCostUsd: 0, enabled: true }]);
+  assert.equal(s.engines.cloudflare.workerUrl, '', 'https가 아니면 버림');
+  assert.deepEqual(s.engines.cloudflare.models[0], { id: '@cf/black-forest-labs/flux-1-schnell', label: '@cf/black-forest-labs/flux-1-schnell', neuronsPerImage: 58, squareOnly: true, enabled: true });
+  assert.equal(normalizeWorkerUrl('https://a.b.workers.dev/'), 'https://a.b.workers.dev');
+  assert.equal(normalizeWorkerUrl('https://a.b.workers.dev/?t=secret'), '', '주소에 토큰을 넣지 못하게');
+  assert.equal(normalizeWorkerUrl('https://u:p@a.b.workers.dev'), '');
+  assert.equal(normalizeWorkerUrl('http://localhost:8787'), 'http://localhost:8787');
+});
+
+test('cost: 사용량에 이미 기록한(settled) 결과는 예약분에서 뺀다', () => {
+  const r = reservedOf([{ status: 'running', engine: 'gemini', unitCostUsd: 0.039, settled: true }, { status: 'running', engine: 'gemini', unitCostUsd: 0.039 }]);
+  assert.equal(r.byEngine.gemini, 0.039);
 });

@@ -1,12 +1,14 @@
 // 앱 진입점: 상태, 동작, 화면 갱신을 묶습니다.
 
 import * as keys from './keys.js';
+import { KEY_LABELS } from './keys.js';
 import { applyTheme, loadTheme } from './theme.js';
 import { loadSettings, saveSettings, loadUsage, saveUsage, loadCatalog, saveCatalog, catalogFresh, db } from './store.js';
-import { addUsage, estimatePicks, checkBudget, reservedOf, orFreeToday, fmtUsd, OR_FREE_DAILY_LIMIT } from './cost.js';
+import { addUsage, estimatePicks, checkBudget, reservedOf, orFreeToday, cfNeuronsToday, fmtUsd, isFreeEngine, OR_FREE_DAILY_LIMIT, CF_DAILY_NEURONS } from './cost.js';
 import { createLimiter, withRetry } from './queue.js';
 import { createOpenRouterAdapter, fetchCatalog } from './engines/openrouter.js';
 import { createGeminiAdapter } from './engines/gemini.js';
+import { createCloudflareAdapter } from './engines/cloudflare.js';
 import { DEFAULT_PRESETS, composePrompt, findPreset } from './presets.js';
 import { renderHeader } from './ui/header.js';
 import { renderPresets } from './ui/presets.js';
@@ -43,6 +45,8 @@ const state = {
   starredOnly: false,
   groupBy: 'engine',
   gridBg: 'checker',
+  cardSize: 'm',
+  engineFilter: '',
 };
 
 // 기본 선택: 저가 모델 1장
@@ -60,11 +64,14 @@ const controllers = new Map(); // resultId -> AbortController
 const adapters = {
   openrouter: createOpenRouterAdapter({ getKey: keys.getKey, getCatalog: () => catalogMap }),
   gemini: createGeminiAdapter({ getKey: keys.getKey }),
+  cloudflare: createCloudflareAdapter({ getKey: keys.getKey, getWorkerUrl: () => state.settings.engines.cloudflare.workerUrl }),
 };
+/** 결과 엔진 → 키·어댑터 이름. OpenRouter 무료 모델도 OpenRouter 키를 씁니다. */
+const keyEngine = (engine) => (engine === 'openrouter-free' ? 'openrouter' : engine);
 let catalogMap = toCatalogMap(state.catalog);
 // 무료·유료 OpenRouter는 같은 계정이므로 동시 처리 수를 함께 셉니다.
 const limiter = createLimiter((engine) => state.settings.defaults.concurrency[engine] || 2);
-const limiterKey = (engine) => (engine === 'openrouter-free' ? 'openrouter' : engine);
+const limiterKey = keyEngine;
 
 function toCatalogMap(c) {
   return new Map((c?.models || []).map((m) => [m.id, m]));
@@ -101,6 +108,23 @@ function engineOptions() {
     opts.push({
       key: 'openrouter-free:none', engine: 'openrouter-free', provider: 'OpenRouter 무료', model: '', label: 'OR 무료 모델',
       free: true, disabled: true, note: state.catalogLoading ? '확인 중' : '현재 없음',
+    });
+  }
+  for (const m of state.settings.engines.gemini.models.filter((x) => x.enabled)) {
+    opts.push({
+      key: `gemini:${m.id}`, engine: 'gemini', provider: 'Gemini', model: m.id, label: m.label,
+      free: false, unitCostUsd: m.unitCostUsd, costIsEstimate: true,
+    });
+  }
+  const cf = state.settings.engines.cloudflare;
+  const cfLeft = CF_DAILY_NEURONS - cfNeuronsToday(state.usage);
+  for (const m of cf.models.filter((x) => x.enabled)) {
+    const note = !cf.workerUrl ? '설정 필요' : cfLeft < m.neuronsPerImage ? '오늘 한도 끝' : '';
+    opts.push({
+      key: `cloudflare:${m.id}`, engine: 'cloudflare', provider: 'Cloudflare', model: m.id, label: m.label,
+      free: true, unitCostUsd: 0, neuronsPerImage: m.neuronsPerImage, squareOnly: m.squareOnly,
+      disabled: Boolean(note), note,
+      hint: !cf.workerUrl ? '설정 > Cloudflare에서 Worker 주소를 넣어 주세요.' : m.squareOnly ? '정사각형(1:1)으로만 만듭니다.' : '',
     });
   }
   return opts;
@@ -150,6 +174,7 @@ function recordUsage(entry) {
   state.usage = addUsage(state.usage, entry);
   saveUsage(state.usage);
   header();
+  prompt.sync(); // 남은 한도에 따라 칩·생성 버튼이 바뀝니다.
 }
 
 // ───────── 결과 ─────────
@@ -193,7 +218,10 @@ function makeResult(opt, extra = {}) {
     model: opt.model,
     modelLabel: opt.label,
     unitCostUsd: opt.unitCostUsd || 0,
+    neuronsPerImage: opt.neuronsPerImage || 0,
+    squareOnly: Boolean(opt.squareOnly),
     aspect: state.aspect,
+    sentAspect: null,
     status: 'queued',
     blobKey: null,
     mime: '',
@@ -218,6 +246,10 @@ function imageSize(blob) {
 
 /** 결과 하나의 사용량을 기록하고, 기록한 금액을 돌려줍니다. costUsd가 null이면 장당 예상값을 씁니다. */
 function recordResultUsage(r0, costUsd) {
+  if (r0.engine === 'cloudflare') {
+    recordUsage({ engine: 'cloudflare', neurons: r0.neuronsPerImage });
+    return 0;
+  }
   if (r0.engine === 'openrouter-free') {
     recordUsage({ engine: 'openrouter-free', free: true });
     if (costUsd > 0) {
@@ -228,7 +260,7 @@ function recordResultUsage(r0, costUsd) {
     return 0;
   }
   const usd = costUsd ?? r0.unitCostUsd;
-  recordUsage({ engine: 'openrouter', usd });
+  recordUsage({ engine: r0.engine, usd });
   return usd;
 }
 
@@ -239,7 +271,7 @@ async function runResult(id) {
   const release = () => { if (controllers.get(id) === ctrl) controllers.delete(id); };
   const r0 = getResult(id);
   if (!r0) { release(); return; }
-  const adapter = adapters.openrouter;
+  const adapter = adapters[keyEngine(r0.engine)];
   await limiter(limiterKey(r0.engine), async () => {
     // 취소됐거나, 지워졌거나, 다른 실행이 이 결과를 맡았으면 시작하지 않습니다.
     if (ctrl.signal.aborted || controllers.get(id) !== ctrl || getResult(id)?.status !== 'queued') { release(); return; }
@@ -247,19 +279,20 @@ async function runResult(id) {
     patchResult(id, { status: 'running', startedAt: started, retryNote: '', error: null });
     try {
       const out = await withRetry(
-        () => adapter.generate({ model: r0.model, prompt: r0.finalPrompt, aspect: r0.aspect }, ctrl.signal),
+        () => adapter.generate({ model: r0.model, prompt: r0.finalPrompt, aspect: r0.aspect, squareOnly: r0.squareOnly }, ctrl.signal),
         { signal: ctrl.signal, onRetry: (n, err, ms) => patchResult(id, { retryNote: `${err.message} (${n}/3번째 재시도, ${ms / 1000}초 뒤)` }, { save: false }) },
       );
       // 생성이 끝났으면 결과를 지웠더라도 사용량은 기록합니다.
       const costUsd = recordResultUsage(r0, out.costUsd);
-      const costIsEstimate = r0.engine !== 'openrouter-free' && out.costUsd == null;
+      if (getResult(id)) patchResult(id, { settled: true }, { save: false }); // 이미 사용량에 들어감 → 예약분에서 뺌
+      const costIsEstimate = !isFreeEngine(r0.engine) && out.costUsd == null;
       if (!getResult(id)) return;
       const blobKey = id;
       await db.putBlob(blobKey, out.blob).catch(storageFailed);
       if (!getResult(id)) { db.deleteBlob(blobKey).catch(() => {}); return; } // 저장 중에 삭제됨
       urls.set(blobKey, URL.createObjectURL(out.blob));
       const { width, height } = await imageSize(out.blob);
-      patchResult(id, { status: 'done', blobKey, mime: out.mime, width, height, costUsd, costIsEstimate, durationMs: Date.now() - started, retryNote: '' });
+      patchResult(id, { status: 'done', blobKey, mime: out.mime, width, height, costUsd, costIsEstimate, sentAspect: out.sentAspect || r0.aspect, durationMs: Date.now() - started, retryNote: '' });
     } catch (err) {
       // 생성이 끝난 뒤 실패(받기 실패·시간 초과 등)는 비용이 나갔을 수 있어 사용량에 넣습니다.
       if (err?.charged) recordResultUsage(r0, err.chargedUsd);
@@ -272,29 +305,62 @@ async function runResult(id) {
         durationMs: Date.now() - started,
         retryNote: '',
       });
-      if (err?.code === 'bad-key') keyProblem(err.message);
+      if (err?.code === 'cf-quota' && err?.quotaConfirmed) {
+        // 실제로 한도가 끝났으므로 오늘 남은 추정치를 0으로 맞춥니다(칩이 '오늘 한도 끝'으로 바뀜).
+        const left = CF_DAILY_NEURONS - cfNeuronsToday(state.usage);
+        if (left > 0) recordUsage({ engine: 'cloudflare', neurons: left });
+      }
+      if (err?.code === 'bad-key') problem(err.code, err.message, { label: '키 다시 넣기', run: () => actions.openKeys({ focus: keyEngine(r0.engine) }) });
+      if (err?.code === 'cf-setup') problem(err.code, err.message, { label: 'Cloudflare 설정 열기', run: () => actions.openSettings('set-cf') });
     } finally {
       release();
     }
   });
 }
 
-let keyProblemShown = false;
-function keyProblem(message) {
-  if (keyProblemShown) return;
-  keyProblemShown = true;
-  toast(message, { kind: 'error', action: { label: '키 다시 넣기', run: () => { keyProblemShown = false; actions.openKeys({ focus: 'openrouter' }); } } });
+// 같은 문제가 여러 카드에서 한꺼번에 나도 안내는 한 번만 띄웁니다.
+const problemShown = new Set();
+function problem(code, message, action) {
+  if (problemShown.has(code)) return;
+  problemShown.add(code);
+  toast(message, { kind: 'error', action: { label: action.label, run: () => { problemShown.delete(code); action.run(); } }, onClose: () => problemShown.delete(code) });
 }
 
-async function ensureKeys(needOpenRouter) {
-  if (!needOpenRouter || keys.hasKey('openrouter')) return true;
-  const ok = await openKeyDialog({
-    adapters,
-    focus: 'openrouter',
-    reason: 'OpenRouter 엔진으로 생성하려면 키가 필요합니다.',
-  });
-  header();
-  return ok && keys.hasKey('openrouter');
+const keyDialogOpts = (opts = {}) => ({ getWorkerUrl: () => state.settings.engines.cloudflare.workerUrl, ...opts });
+
+/**
+ * 필요한 키(엔진 이름 목록)가 없으면 키 입력 창을 엽니다.
+ * 키가 있는 엔진 이름 Set을 돌려주고, 창을 취소하면 null을 돌려줍니다.
+ */
+async function ensureKeys(needed) {
+  const need = [...new Set(needed)];
+  const missing = need.filter((k) => !keys.hasKey(k));
+  if (missing.length) {
+    const ok = await openKeyDialog(keyDialogOpts({
+      focus: missing[0],
+      reason: `${missing.map((k) => KEY_LABELS[k]).join(', ')} ${missing.length > 1 ? '키들이' : '키가'} 필요합니다.`,
+    }));
+    header();
+    if (!ok) return null;
+  }
+  return new Set(need.filter((k) => keys.hasKey(k)));
+}
+
+/** 예산 확인(동기). 통과하지 못하면 이유를 알립니다. */
+function budgetOk(est) {
+  const b = budgetFor(est);
+  if (!b.ok) toast(b.reason, { kind: 'error' });
+  return b.ok;
+}
+
+/**
+ * 결과 하나를 다시 만들기 전: 예산 → 키. 키 창을 기다리는 사이 다른 요청이 예약될 수 있으므로,
+ * 부른 쪽은 이 함수가 끝난 뒤 await 없이 budgetOk를 다시 확인하고 바로 queued로 바꿔야 합니다.
+ */
+async function preflightOne(engine, est) {
+  if (!budgetOk(est)) return false;
+  const have = await ensureKeys([keyEngine(engine)]);
+  return Boolean(have?.has(keyEngine(engine)));
 }
 
 function startCreated(list) {
@@ -383,11 +449,19 @@ const actions = {
     try {
       const chk0 = generateCheck();
       if (!chk0.ok) { if (chk0.reason) toast(chk0.reason, { kind: 'error' }); return; }
-      if (!(await ensureKeys(true))) return;
+      const have = await ensureKeys(chk0.picks.map((p) => keyEngine(p.engine)));
+      if (!have) return;
       // 키 입력을 기다리는 동안 상태가 바뀌었을 수 있어 다시 확인합니다.
       const chk = generateCheck();
       if (!chk.ok) { if (chk.reason) toast(chk.reason, { kind: 'error' }); return; }
-      startCreated(chk.picks);
+      const ready = chk.picks.filter((p) => have.has(keyEngine(p.engine)));
+      const skipped = chk.picks.filter((p) => !have.has(keyEngine(p.engine)));
+      if (!ready.length) { toast('키가 없어 시작하지 못했습니다. 키 입력 창에서 키를 넣어 주세요.', { kind: 'error' }); return; }
+      if (skipped.length) {
+        const names = [...new Set(skipped.map((p) => KEY_LABELS[keyEngine(p.engine)]))].join(', ');
+        toast(`${names} 키가 없어 ${skipped.reduce((n, p) => n + p.count, 0)}장은 건너뛰었습니다.`);
+      }
+      startCreated(ready);
     } finally {
       generating = false;
     }
@@ -396,28 +470,24 @@ const actions = {
   async retry(id) {
     const r = getResult(id);
     if (!r || r.status !== 'failed') return;
-    const est = estimatePicks([{ engine: r.engine, unitCostUsd: r.unitCostUsd, count: 1 }]);
-    const b = budgetFor(est);
-    if (!b.ok) { toast(b.reason, { kind: 'error' }); return; }
-    if (!(await ensureKeys(true))) return;
-    const b2 = budgetFor(est);
-    if (!b2.ok) { toast(b2.reason, { kind: 'error' }); return; }
+    const est = estimatePicks([{ engine: r.engine, unitCostUsd: r.unitCostUsd, neuronsPerImage: r.neuronsPerImage, count: 1 }]);
+    if (!(await preflightOne(r.engine, est))) return;
     if (getResult(id)?.status !== 'failed') return;
-    patchResult(id, { status: 'queued', error: null, errorCode: '', retryNote: '' });
+    if (!budgetOk(est)) return;
+    patchResult(id, { status: 'queued', error: null, errorCode: '', retryNote: '', settled: false });
     runResult(id);
   },
 
   /** 같은 프롬프트로 다른 엔진(모델)에서 새로 만듭니다. */
   async regenerateWith(id, optKey) {
     const r = getResult(id);
-    const opt = engineOptions().find((o) => o.key === optKey && !o.disabled);
+    const opt = engineOptions().find((o) => o.key === optKey);
     if (!r || !opt) return;
+    if (opt.disabled) { toast(`${opt.label}: ${opt.hint || opt.note || '지금은 쓸 수 없습니다.'}`, { kind: 'error' }); return; }
     const est = estimatePicks([{ ...opt, count: 1 }]);
-    const b = budgetFor(est);
-    if (!b.ok) { toast(b.reason, { kind: 'error' }); return; }
-    if (!(await ensureKeys(true))) return;
-    const b2 = budgetFor(est);
-    if (!b2.ok) { toast(b2.reason, { kind: 'error' }); return; }
+    if (!(await preflightOne(opt.engine, est))) return;
+    if (!getResult(id)) return;
+    if (!budgetOk(est)) return;
     const n = makeResult(opt, { prompt: r.prompt, finalPrompt: r.finalPrompt, presetId: r.presetId, aspect: r.aspect });
     const idx = state.results.findIndex((x) => x.id === id);
     state.results.splice(idx + 1, 0, n);
@@ -511,6 +581,8 @@ const actions = {
   },
 
   setGroupBy(g) { state.groupBy = g; results.update(); toolbar(); },
+  setCardSize(size) { state.cardSize = size; results.update(); toolbar(); },
+  setEngineFilter(key) { state.engineFilter = key; results.update(); toolbar(); },
   setGridBg(bg) { state.gridBg = bg; results.update(); toolbar(); },
   toggleStarredOnly() { state.starredOnly = !state.starredOnly; results.update(); toolbar(); },
 
@@ -528,7 +600,25 @@ const actions = {
   },
 
   openKeys(opts = {}) {
-    return openKeyDialog({ adapters, ...opts }).finally(header);
+    return openKeyDialog(keyDialogOpts(opts)).finally(header);
+  },
+
+  /** 설정 화면을 열고 해당 구역으로 이동합니다. */
+  openSettings(sectionId) {
+    actions.navigate('settings');
+    if (sectionId) document.getElementById(sectionId)?.closest('section')?.scrollIntoView({ block: 'start' });
+  },
+
+  /** Gemini 키로 쓸 수 있는 이미지 모델 ID를 불러옵니다. */
+  async listGeminiModels() {
+    const have = await ensureKeys(['gemini']);
+    if (!have?.has('gemini')) return null;
+    try {
+      return await adapters.gemini.listImageModels();
+    } catch (err) {
+      toast(err?.message || 'Gemini 모델 목록을 불러오지 못했습니다.', { kind: 'error' });
+      return null;
+    }
   },
 
   // 설정

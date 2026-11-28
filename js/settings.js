@@ -12,27 +12,41 @@ export const DEFAULT_OPENROUTER_MODELS = Object.freeze([
   { id: 'black-forest-labs/flux-3-image-klein', label: 'FLUX 3 Klein', slot: 'budget', unitCostUsd: 0.009, costIsEstimate: false, enabled: true },
 ]);
 
+export const DEFAULT_GEMINI_MODELS = Object.freeze([
+  { id: 'gemini-2.5-flash-image', label: 'Gemini 2.5 Flash', unitCostUsd: 0.039, enabled: true },
+  { id: 'gemini-nano-banana-2.1', label: 'Nano Banana 2.1', unitCostUsd: 0.0336, enabled: false },
+  { id: 'gemini-3-pro-image', label: 'Nano Banana Pro', unitCostUsd: 0.134, enabled: false },
+]);
+
+// squareOnly: 너비·높이를 받지 않아 항상 정사각형으로 나오는 모델
+export const DEFAULT_CLOUDFLARE_MODELS = Object.freeze([
+  { id: '@cf/black-forest-labs/flux-1-schnell', label: 'FLUX.1 schnell', neuronsPerImage: 58, squareOnly: true, enabled: true },
+  { id: '@cf/black-forest-labs/flux-2-klein-4b', label: 'FLUX.2 klein 4B', neuronsPerImage: 104, squareOnly: false, enabled: false },
+]);
+
+/** Worker 주소: https만(내 컴퓨터 주소는 http 허용). 맞지 않으면 빈 문자열 */
+export function normalizeWorkerUrl(v) {
+  const t = String(v ?? '').trim();
+  if (!t) return '';
+  try {
+    const u = new URL(t);
+    const local = u.hostname === 'localhost' || u.hostname === '127.0.0.1';
+    if (u.protocol !== 'https:' && !(local && u.protocol === 'http:')) return '';
+    if (u.username || u.password || u.search || u.hash) return '';
+    return u.href.replace(/\/$/, '');
+  } catch {
+    return '';
+  }
+}
+
 export function defaultSettings() {
   return {
     version: 2,
     theme: DEFAULT_THEME,
     engines: {
       openrouter: { models: DEFAULT_OPENROUTER_MODELS.map((m) => ({ ...m })) },
-      gemini: {
-        models: [
-          { id: 'gemini-2.5-flash-image', label: 'Gemini 2.5 Flash Image', unitCostUsd: 0.039, enabled: true },
-          { id: 'gemini-nano-banana-2.1', label: 'Nano Banana 2.1', unitCostUsd: 0.0336, enabled: false },
-          { id: 'gemini-3-pro-image', label: 'Nano Banana Pro', unitCostUsd: 0.134, enabled: false },
-        ],
-        batchDefault: false,
-      },
-      cloudflare: {
-        workerUrl: '',
-        models: [
-          { id: '@cf/black-forest-labs/flux-1-schnell', label: 'FLUX.1 schnell', neuronsPerImage: 58, enabled: true },
-          { id: '@cf/black-forest-labs/flux-2-klein-4b', label: 'FLUX.2 klein 4B', neuronsPerImage: 104, enabled: false },
-        ],
-      },
+      gemini: { models: DEFAULT_GEMINI_MODELS.map((m) => ({ ...m })), batchDefault: false },
+      cloudflare: { workerUrl: '', models: DEFAULT_CLOUDFLARE_MODELS.map((m) => ({ ...m })) },
     },
     budget: { openrouterMonthlyUsd: 3, geminiMonthlyUsd: 3 },
     defaults: { count: 1, aspect: '1:1', concurrency: { openrouter: 2, gemini: 2, cloudflare: 3 } },
@@ -72,6 +86,24 @@ export function normalizeSettings(stored) {
       costIsEstimate: Boolean(m.costIsEstimate),
       enabled: m.enabled !== false,
     }));
+  const list = (v) => (Array.isArray(v) ? v : []).filter((m) => m && typeof m.id === 'string' && m.id.trim());
+  s.engines.gemini.models = list(s.engines.gemini.models).map((m) => ({
+    id: m.id.trim().replace(/^models\//, ''),
+    label: String(m.label || m.id).trim(),
+    unitCostUsd: Math.max(0, Number(m.unitCostUsd) || 0),
+    enabled: m.enabled !== false,
+  }));
+  s.engines.cloudflare.workerUrl = normalizeWorkerUrl(s.engines.cloudflare.workerUrl);
+  s.engines.cloudflare.models = list(s.engines.cloudflare.models).map((m) => ({
+    id: m.id.trim(),
+    label: String(m.label || m.id).trim(),
+    neuronsPerImage: Math.max(0, Math.round(Number(m.neuronsPerImage) || 0)),
+    squareOnly: m.squareOnly === undefined ? /flux-1-schnell/.test(m.id) : Boolean(m.squareOnly),
+    enabled: m.enabled !== false,
+  }));
+  for (const k of ['openrouter', 'gemini', 'cloudflare']) {
+    s.defaults.concurrency[k] = clampInt(s.defaults.concurrency[k], 1, 4, k === 'cloudflare' ? 3 : 2);
+  }
   return s;
 }
 
