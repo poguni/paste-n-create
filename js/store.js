@@ -33,14 +33,22 @@ let dbPromise = null;
 function openDb() {
   if (!dbPromise) {
     dbPromise = new Promise((resolve, reject) => {
-      const req = indexedDB.open(DB_NAME, 1);
+      const req = indexedDB.open(DB_NAME, 2);
       req.onupgradeneeded = () => {
         const db = req.result;
         if (!db.objectStoreNames.contains('results')) db.createObjectStore('results', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('blobs')) db.createObjectStore('blobs');
+        // 프로젝트 폴더 연결(File System Access 핸들). 키·토큰이 아니라 폴더를 가리키는 값입니다.
+        if (!db.objectStoreNames.contains('handles')) db.createObjectStore('handles');
       };
-      req.onsuccess = () => resolve(req.result);
+      req.onsuccess = () => {
+        // 다른 탭이 새 버전으로 열려고 하면 닫아 막지 않습니다.
+        req.result.onversionchange = () => { req.result.close(); dbPromise = null; };
+        resolve(req.result);
+      };
       req.onerror = () => reject(req.error);
+      // 예전 버전 앱이 다른 탭에 열려 있으면 그 탭이 닫힐 때까지 기다립니다. 화면에 알리도록 이벤트를 보냅니다.
+      req.onblocked = () => { try { window.dispatchEvent(new Event('pnc-db-blocked')); } catch { /* 테스트 환경 */ } };
     });
   }
   return dbPromise;
@@ -70,6 +78,9 @@ export const db = {
   putBlob: (key, blob) => run('blobs', 'readwrite', (s) => s.put(blob, key)),
   getBlob: (key) => run('blobs', 'readonly', (s) => s.get(key)),
   deleteBlob: (key) => run('blobs', 'readwrite', (s) => s.delete(key)),
+  putHandle: (key, handle) => run('handles', 'readwrite', (s) => s.put(handle, key)),
+  getHandle: (key) => run('handles', 'readonly', (s) => s.get(key)),
+  deleteHandle: (key) => run('handles', 'readwrite', (s) => s.delete(key)),
   async clearAll() {
     await run('results', 'readwrite', (s) => s.clear());
     await run('blobs', 'readwrite', (s) => s.clear());

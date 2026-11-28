@@ -76,7 +76,7 @@ export function createRunner({ limiter, limiterKey, adapterFor, getResult, isPau
           lastStart.set(key, Date.now());
           const started = Date.now();
           hooks.onStart?.(started);
-          const job = { model: r0.model, prompt: r0.finalPrompt, aspect: r0.aspect, squareOnly: r0.squareOnly };
+          const job = { model: r0.model, prompt: r0.finalPrompt, aspect: r0.aspect, squareOnly: r0.squareOnly, transparent: Boolean(r0.transparent) };
           try {
             // 재시도 대기 중에 일시 정지하면 다음 요청은 재개할 때까지 미룹니다.
             const retrySleep = async (ms, sig) => {

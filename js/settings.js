@@ -2,6 +2,8 @@
 // API 키는 이 객체에 절대 넣지 않습니다(keys.js 메모리 전용).
 
 import { normalizePresetList } from './presets.js';
+import { defaultRecipe, normalizeRecipe } from './imageops.js';
+import { DEFAULT_RULE } from './naming.js';
 
 export const THEMES = Object.freeze(['gallery', 'cute', 'clean']);
 export const DEFAULT_THEME = 'clean';
@@ -53,6 +55,11 @@ export function defaultSettings() {
     budget: { openrouterMonthlyUsd: 3, geminiMonthlyUsd: 3 },
     presets: null, // null이면 기본 22종. 고치면 전체 목록을 저장
     defaults: { count: 1, aspect: '1:1', concurrency: { openrouter: 2, gemini: 2, cloudflare: 3 } },
+    // 후처리·내보내기 (PRD F7~F10)
+    bgQuality: 'normal',
+    output: defaultRecipe(),
+    export: { project: 'my-app', rule: DEFAULT_RULE, slug: true, digits: 3, overwrite: false, promptsCsv: true, target: 'current' },
+    favicon: { name: '', themeColor: '#ffffff', appleBg: '#ffffff' },
   };
 }
 
@@ -108,6 +115,20 @@ export function normalizeSettings(stored) {
   for (const k of ['openrouter', 'gemini', 'cloudflare']) {
     s.defaults.concurrency[k] = clampInt(s.defaults.concurrency[k], 1, 4, k === 'cloudflare' ? 3 : 2);
   }
+  if (!['fast', 'normal', 'precise'].includes(s.bgQuality)) s.bgQuality = 'normal';
+  s.output = normalizeRecipe(s.output);
+  if (!isObj(s.export)) s.export = defaultSettings().export;
+  if (!isObj(s.favicon)) s.favicon = defaultSettings().favicon;
+  const ex = s.export;
+  ex.project = String(ex.project ?? '').slice(0, 60);
+  ex.rule = String(ex.rule || '').trim().slice(0, 120) || DEFAULT_RULE;
+  ex.slug = ex.slug !== false;
+  ex.digits = clampInt(ex.digits, 1, 6, 3);
+  ex.overwrite = Boolean(ex.overwrite);
+  ex.promptsCsv = ex.promptsCsv !== false;
+  if (!['current', 'starred', 'all'].includes(ex.target)) ex.target = 'current';
+  const hex = (v) => (/^#[0-9a-f]{6}$/i.test(String(v)) ? String(v) : '#ffffff');
+  s.favicon = { name: String(s.favicon.name ?? '').slice(0, 60), themeColor: hex(s.favicon.themeColor), appleBg: hex(s.favicon.appleBg) };
   return s;
 }
 

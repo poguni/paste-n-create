@@ -174,6 +174,8 @@ export function mountResults({ toolbarEl, gridEl }, ctx) {
     h('div', { class: 'card-media' },
       body,
       h('span', { class: 'card-badge', 'data-free': isFreeEngine(r.engine) }, isFreeEngine(r.engine) ? '무료' : '유료'),
+      r.bgStatus ? h('span', { class: 'card-tag', 'data-busy': 'true' }, r.bgStatus === 'running' ? '배경 지우는 중' : '배경 제거 대기')
+        : r.useBg && r.bgBlobKey ? h('span', { class: 'card-tag' }, '배경 제거') : null,
       h('div', { class: 'card-actions' }, actions1)),
     h('figcaption', { class: 'card-cap' },
       h('span', { class: 'cap-label' }, r.modelLabel),

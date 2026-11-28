@@ -38,11 +38,16 @@ export function keepFocus(container, render) {
   const inside = Boolean(a && a !== container && container.contains(a));
   const fk = inside ? a.dataset?.fk || null : null;
   const idx = inside ? [...container.querySelectorAll(FOCUSABLE)].indexOf(a) : -1;
+  // 글자 칸이면 커서 위치를 지킵니다(다시 그린 값이 같을 때만. 렌더가 일부러 바꾼 값은 그대로 둡니다).
+  const sel = inside && typeof a.selectionStart === 'number' ? { s: a.selectionStart, e: a.selectionEnd, v: a.value } : null;
   render();
   if (!inside || (a.isConnected && document.activeElement === a)) return;
   let t = fk ? container.querySelector(`[data-fk="${CSS.escape(fk)}"]`) : null;
   if (!t && idx >= 0) t = container.querySelectorAll(FOCUSABLE)[idx];
   t?.focus({ preventScroll: true });
+  if (sel && t && t.tagName === a.tagName && t.value === sel.v) {
+    try { t.setSelectionRange(sel.s, sel.e); } catch { /* 커서를 둘 수 없는 칸 */ }
+  }
 }
 
 export function replace(el, ...children) {

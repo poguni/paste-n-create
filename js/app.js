@@ -27,6 +27,13 @@ import { openPresetDialog } from './ui/preset-dialog.js';
 import { keepFocus } from './dom.js';
 import { openLightbox } from './ui/lightbox.js';
 import { toast } from './ui/toast.js';
+import { removeBackground, progressText } from './bgremove.js';
+import { normalizeRecipe, extOf } from './imageops.js';
+import { clearPreviewCache } from './ui/inspector.js';
+import { renderName } from './naming.js';
+import {
+  buildExportFiles, zipBlob, downloadBlob, canPickFolder, savedFolder, pickFolder, forgetFolder, ensureWritable, existingNames, writeFiles, makeFaviconFiles,
+} from './export.js';
 
 // ───────── 상태 ─────────
 const settings0 = loadSettings();
@@ -64,6 +71,12 @@ const state = {
   pausedJobs: new Set(),
   batchChecking: false,
   batchCheckedAt: 0,
+  // 후처리·내보내기
+  inspTab: 'info', // 'info' | 'post' | 'export'
+  transparent: false, // 지원 모델에 투명 배경으로 생성 요청
+  bgProgress: '',
+  exporting: '',
+  folder: null, // 연결한 프로젝트 폴더(File System Access 핸들)
 };
 
 // 기본 선택: 저가 모델 1장
@@ -209,15 +222,42 @@ function budgetFor(estimate) {
   return checkBudget({ usage: state.usage, settings: state.settings, estimate, reserved: reservedOf(state.results) });
 }
 
-function urlFor(r) {
+/** 화면에 보일 이미지 주소. 배경 제거본을 쓰기로 했으면 그쪽(original이면 항상 원본) */
+function urlFor(r, { original = false } = {}) {
   if (!r?.blobKey) return '';
+  if (!original && r.useBg && r.bgBlobKey && urls.has(r.bgBlobKey)) return urls.get(r.bgBlobKey);
   return urls.get(r.blobKey) || '';
 }
 
 async function ensureUrl(r) {
-  if (!r.blobKey || urls.has(r.blobKey)) return;
-  const blob = await db.getBlob(r.blobKey).catch(() => null);
-  if (blob) urls.set(r.blobKey, URL.createObjectURL(blob));
+  for (const key of [r.blobKey, r.bgBlobKey]) {
+    if (!key || urls.has(key)) continue;
+    const blob = await db.getBlob(key).catch(() => null);
+    if (blob) urls.set(key, URL.createObjectURL(blob));
+  }
+}
+
+/** 내보낼 원본(또는 배경 제거본) Blob */
+async function blobOf(r, { original = false } = {}) {
+  const key = !original && r.useBg && r.bgBlobKey ? r.bgBlobKey : r.blobKey;
+  let b = key ? await db.getBlob(key).catch(() => null) : null;
+  if (!b && urls.get(key)) b = await fetch(urls.get(key)).then((x) => x.blob()).catch(() => null);
+  if (!b) throw new Error('이미지를 찾지 못했습니다. 다시 생성해 주세요.');
+  return b;
+}
+
+/** {index}: 완료 이미지 전체에서 만든 순서의 번호. 어떤 방법으로 내보내도 같은 이미지는 같은 번호입니다. */
+function exportIndex(r) {
+  return exportList('all').findIndex((x) => x.id === r.id) + 1;
+}
+
+const presetOf = (r) => state.presets.find((p) => p.id === r.presetId) || { id: r.presetId || '', name: r.presetId || '' };
+
+/** 내보낼 대상(만든 순서). current: 고른 1장, starred: ★, all: 완료 전체 */
+function exportList(target = state.settings.export.target) {
+  const done = state.results.filter((r) => r.status === 'done');
+  const list = target === 'current' ? done.filter((r) => r.id === state.currentId) : target === 'starred' ? done.filter((r) => r.starred) : done;
+  return [...list].sort((a, b) => a.createdAt - b.createdAt);
 }
 
 /** 작업(일괄 생성 한 번) 집계 */
@@ -296,6 +336,19 @@ function scheduleRefresh(id) {
   });
 }
 
+function setBgProgress(text) {
+  if (state.bgProgress === text) return;
+  state.bgProgress = text;
+  // 진행률이 바뀔 때마다 인스펙터 전체를 다시 그리면 조작이 끊기므로 글자만 바꿉니다.
+  const el = document.getElementById('insp-bg-progress');
+  if (el && text) el.textContent = text;
+  else scheduleRefresh(state.currentId);
+}
+function setExporting(text) {
+  state.exporting = text;
+  inspector();
+}
+
 let storageWarned = false;
 function storageFailed() {
   if (storageWarned) return;
@@ -314,6 +367,7 @@ function makeResult(opt, extra = {}) {
     finalPrompt: finalPrompt(),
     presetId: state.presetId,
     removeBg: preset().removeBg || 'no',
+    transparent: state.transparent,
     engine: opt.engine,
     provider: opt.provider,
     model: opt.model,
@@ -338,6 +392,12 @@ function makeResult(opt, extra = {}) {
     retryNote: '',
     batchName: null,
     batchIndex: 0,
+    // 후처리: 배경 제거본(bgBlobKey)과 사용 여부, 자르기
+    bgBlobKey: null,
+    useBg: false,
+    bgStatus: '', // '' | 'queued' | 'running'
+    bgError: '',
+    crop: null,
     v: 0,
     ...extra,
   };
@@ -375,11 +435,13 @@ async function finishResult(id, out, started, r0) {
   const costIsEstimate = !isFreeEngine(r0.engine) && out.costUsd == null;
   if (!getResult(id)) return;
   const blobKey = id;
-  await db.putBlob(blobKey, out.blob).catch(storageFailed);
-  if (!getResult(id)) { db.deleteBlob(blobKey).catch(() => {}); return; } // 저장 중에 삭제됨
-  urls.set(blobKey, URL.createObjectURL(out.blob));
   const { width, height } = await imageSize(out.blob);
+  if (!getResult(id)) return;
+  // 저장소가 늦거나 막혀도(다른 탭 등) 결과는 먼저 화면에 보여 줍니다.
+  urls.set(blobKey, URL.createObjectURL(out.blob));
   patchResult(id, { status: 'done', blobKey, mime: out.mime, width, height, costUsd, costIsEstimate, sentAspect: out.sentAspect || r0.aspect, durationMs: Date.now() - started, retryNote: '' });
+  await db.putBlob(blobKey, out.blob).catch(storageFailed);
+  if (!getResult(id)) db.deleteBlob(blobKey).catch(() => {}); // 저장 중에 삭제됨
 }
 
 /** 즉시 모드 결과 하나를 실행기에 맡깁니다. */
@@ -842,7 +904,7 @@ const actions = {
     const job = alive.length > 1 || opt.engine === 'gemini-batch' ? newJob('다시 생성') : null;
     const created = alive.map((r) => makeResult(opt, {
       ...(job || { jobId: r.jobId, jobLabel: r.jobLabel }),
-      sourceId: r.id, name: r.name, prompt: r.prompt, finalPrompt: r.finalPrompt, presetId: r.presetId, aspect: r.aspect, removeBg: r.removeBg,
+      sourceId: r.id, name: r.name, prompt: r.prompt, finalPrompt: r.finalPrompt, presetId: r.presetId, aspect: r.aspect, removeBg: r.removeBg, transparent: Boolean(r.transparent),
     }));
     if (job) state.jobId = job.jobId;
     addAndRun(created, { after: true });
@@ -890,11 +952,12 @@ const actions = {
     runner.cancel(id);
     state.results = state.results.filter((x) => x.id !== id);
     db.deleteResult(id).catch(() => {});
-    if (r.blobKey) {
-      db.deleteBlob(r.blobKey).catch(() => {});
-      const u = urls.get(r.blobKey);
+    for (const key of [r.blobKey, r.bgBlobKey]) {
+      if (!key) continue;
+      db.deleteBlob(key).catch(() => {});
+      const u = urls.get(key);
       if (u) URL.revokeObjectURL(u);
-      urls.delete(r.blobKey);
+      urls.delete(key);
     }
     if (state.currentId === id) state.currentId = state.results[0]?.id || null;
     results.update();
@@ -927,16 +990,148 @@ const actions = {
     openLightbox({ items: list, urlFor, bg: state.gridBg });
   },
 
-  download(id) {
+  /** 카드에서 바로 내려받기: 후처리 없이 지금 보이는 판(배경 제거본 또는 원본)을 이름 규칙대로 */
+  async download(id, { original = false } = {}) {
     const r = getResult(id);
-    const url = urlFor(r);
-    if (!url) return;
-    const ext = (r.mime.split('/')[1] || 'png').replace('jpeg', 'jpg');
-    const idx = state.results.filter((x) => x.status === 'done').reverse().findIndex((x) => x.id === id) + 1;
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${r.name || r.presetId}_${String(idx).padStart(3, '0')}.${ext}`;
-    a.click();
+    if (!r || r.status !== 'done') return;
+    try {
+      const blob = await blobOf(r, { original });
+      const ex = state.settings.export;
+      const p = presetOf(r);
+      const idx = exportIndex(r);
+      const base = renderName(ex.rule, {
+        project: ex.project, preset: ex.slug ? p.id : p.name || p.id, name: r.name || r.prompt || p.id,
+        index: idx, engine: r.modelLabel, w: r.width, h: r.height,
+      }, ex);
+      downloadBlob(blob, `${base}.${extOf(blob.type)}`);
+    } catch (err) {
+      toast(err.message, { kind: 'error' });
+    }
+  },
+
+  // ───── 후처리·내보내기 (PRD F7~F10) ─────
+  setInspTab(tab) { state.inspTab = tab; inspector(); },
+  setTransparent(v) { state.transparent = Boolean(v); prompt.sync(); },
+  setBgQuality(q) { state.settings.bgQuality = q; persistSettings(); inspector(); },
+  setRecipe(patch) { state.settings.output = normalizeRecipe({ ...state.settings.output, ...patch }); persistSettings(); inspector(); },
+  // 글자 칸은 입력할 때마다 저장만 하고(render:false), 칸을 벗어날 때 다시 그립니다.
+  setExport(patch, { render = true } = {}) { Object.assign(state.settings.export, patch); persistSettings(); if (render) inspector(); },
+  setFavicon(patch, { render = true } = {}) { Object.assign(state.settings.favicon, patch); persistSettings(); if (render) inspector(); },
+  setUseBg(id, v) { const r = getResult(id); if (r) patchResult(id, { useBg: Boolean(v && r.bgBlobKey) }); },
+  setCrop(id, crop) { if (getResult(id)) patchResult(id, { crop }); },
+  exportCount: (target) => exportList(target).length,
+
+  /** 배경 제거(한 장 또는 여러 장). 한 장씩 차례로 처리하고, 원본은 그대로 둡니다. */
+  async removeBg(ids) {
+    const list = ids.map(getResult).filter((r) => r && r.status === 'done' && !r.bgBlobKey && !r.bgStatus);
+    if (!list.length) { toast('배경을 지울 이미지가 없습니다. 이미 지운 이미지와 진행 중인 이미지는 건너뜁니다.'); return; }
+    const quality = state.settings.bgQuality;
+    const gen = sessionGen;
+    for (const r of list) patchResult(r.id, { bgStatus: 'queued', bgError: '' }, { save: false });
+    let ok = 0;
+    let lastError = '';
+    await Promise.all(list.map(async (r0) => {
+      try {
+        const src = await blobOf(r0, { original: true });
+        const out = await removeBackground(src, {
+          quality,
+          onProgress: (pr) => {
+            if (getResult(r0.id)?.bgStatus === 'queued') patchResult(r0.id, { bgStatus: 'running' }, { save: false });
+            setBgProgress(progressText(pr, quality));
+          },
+        });
+        const gone = () => !getResult(r0.id) || gen !== sessionGen; // 처리 중에 삭제됨·세션 비움
+        if (gone()) return;
+        const key = `${r0.id}:bg`;
+        const saved = await db.putBlob(key, out).then(() => true, () => { storageFailed(); return false; });
+        if (gone()) { db.deleteBlob(key).catch(() => {}); return; }
+        const old = urls.get(key);
+        if (old) URL.revokeObjectURL(old);
+        urls.set(key, URL.createObjectURL(out));
+        // 저장하지 못했으면 이 탭에서만 쓰고 기록에는 남기지 않습니다(새로 고치면 원본으로).
+        patchResult(r0.id, { bgBlobKey: key, useBg: true, bgStatus: '', bgError: '' }, { save: saved });
+        ok++;
+      } catch (err) {
+        lastError = err?.message || '배경 제거에 실패했습니다.';
+        if (getResult(r0.id)) patchResult(r0.id, { bgStatus: '', bgError: lastError }, { save: false });
+      }
+    }));
+    setBgProgress('');
+    const failed = list.length - ok;
+    if (failed) toast(`배경 제거 ${ok}장 완료, ${failed}장 실패. ${lastError}`, { kind: 'error' });
+    else toast(`배경 제거 ${ok}장을 마쳤습니다. 원본은 그대로 남아 있어 [원본]으로 바꿔 볼 수 있습니다.`);
+  },
+
+  /** 고른 대상을 후처리해 내려받거나(1장이면 파일, 여러 장이면 ZIP) 프로젝트 폴더에 저장합니다. */
+  async exportFiles(mode, { target } = {}) {
+    if (state.exporting) return;
+    const list = exportList(target);
+    if (!list.length) { toast('내보낼 완료 이미지가 없습니다. 대상(이 이미지·★·전체)을 확인해 주세요.'); return; }
+    const ex = state.settings.export;
+    let handle = null;
+    let taken = new Set();
+    state.exporting = '준비하는 중…'; // 폴더 권한을 묻는 사이 다시 눌러도 두 번 저장하지 않게 먼저 표시합니다.
+    try {
+      if (mode === 'folder') {
+        if (!canPickFolder()) { toast('이 브라우저는 폴더에 바로 저장하지 못합니다. Chrome이나 Edge를 쓰거나 ZIP으로 받아 주세요.'); return; }
+        handle = state.folder || await pickFolder();
+        if (!handle) return;
+        if (!await ensureWritable(handle)) { toast(`"${handle.name}" 폴더에 쓸 권한이 없습니다. 다시 눌러 권한을 허용해 주세요.`, { kind: 'error' }); return; }
+        state.folder = handle;
+        if (!ex.overwrite) taken = await existingNames(handle);
+      }
+      setExporting('준비하는 중…');
+      const zip = mode !== 'folder' && list.length > 1;
+      const files = await buildExportFiles(list, {
+        sourceOf: (r) => blobOf(r), recipe: state.settings.output, naming: ex, presetOf, taken, indexOf: exportIndex,
+        withCsv: ex.promptsCsv && (mode === 'folder' || zip),
+        onProgress: (d, t) => setExporting(`변환하는 중 ${d}/${t}`),
+      });
+      if (mode === 'folder') {
+        setExporting('폴더에 쓰는 중…');
+        await writeFiles(handle, files);
+        toast(`"${handle.name}" 폴더에 ${files.length}개 파일을 저장했습니다.${ex.overwrite ? '' : ' 같은 이름이 있으면 _2를 붙였습니다.'}`);
+      } else if (!zip) {
+        downloadBlob(files[0].blob, files[0].name);
+      } else {
+        setExporting('ZIP으로 묶는 중…');
+        downloadBlob(await zipBlob(files), `${renderName('{project}_{date}', { project: ex.project }, ex)}.zip`);
+      }
+    } catch (err) {
+      toast(`내보내지 못했습니다. ${err?.message || ''}`.trim(), { kind: 'error' });
+    } finally {
+      setExporting('');
+    }
+  },
+
+  async chooseFolder() {
+    if (!canPickFolder()) { toast('이 브라우저는 폴더 연결을 지원하지 않습니다. Chrome이나 Edge를 써 주세요.'); return; }
+    try {
+      const h = await pickFolder();
+      if (h) { state.folder = h; inspector(); toast(`"${h.name}" 폴더를 연결했습니다. 다음부터 버튼 하나로 저장합니다.`); }
+    } catch (err) { toast(`폴더를 연결하지 못했습니다. ${err?.message || ''}`, { kind: 'error' }); }
+  },
+
+  async disconnectFolder() { await forgetFolder(); state.folder = null; inspector(); },
+
+  /** 고른 이미지로 파비콘 세트를 ZIP으로 만듭니다. */
+  async faviconSet(id) {
+    const r = getResult(id);
+    if (!r || r.status !== 'done' || state.exporting) return;
+    state.exporting = '파비콘 세트를 만드는 중…';
+    const f = state.settings.favicon;
+    const ex = state.settings.export;
+    setExporting('파비콘 세트를 만드는 중…');
+    try {
+      const files = await makeFaviconFiles(await blobOf(r), r.crop, {
+        name: f.name || ex.project, themeColor: f.themeColor, appleBg: f.appleBg, padding: state.settings.output.padding,
+      });
+      downloadBlob(await zipBlob(files), `${renderName('favicon_{project}', { project: ex.project }, ex)}.zip`);
+    } catch (err) {
+      toast(`파비콘 세트를 만들지 못했습니다. ${err?.message || ''}`.trim(), { kind: 'error' });
+    } finally {
+      setExporting('');
+    }
   },
 
   async copyPrompt(id) {
@@ -966,6 +1161,7 @@ const actions = {
     runner.cancelAll();
     for (const u of urls.values()) URL.revokeObjectURL(u);
     urls.clear();
+    clearPreviewCache();
     state.results = [];
     state.currentId = null;
     state.jobId = null;
@@ -1126,7 +1322,12 @@ const ctx = {
   finalPrompt,
   generateCheck,
   urlFor,
+  blobOf,
   getResult,
+  canPickFolder,
+  exportIndex,
+  refreshInspector: () => inspector(),
+  transparentSupported: () => picks().some((o) => o.engine.startsWith('openrouter') && catalogMap.get(o.model)?.params?.includes('background')),
   jobStats,
   jobList,
   waitingBatches,
@@ -1135,7 +1336,22 @@ const ctx = {
 
 function header() { const el = $('#app-header'); keepFocus(el, () => renderHeader(el, ctx)); }
 function presets() { const el = $('#presets'); keepFocus(el, () => renderPresets(el, ctx)); }
-function inspector() { const el = $('#inspector'); keepFocus(el, () => renderInspector(el, ctx)); }
+let pointerDown = false;
+let inspectorPending = false;
+function inspector() {
+  if (pointerDown) { inspectorPending = true; return; }
+  const el = $('#inspector');
+  keepFocus(el, () => renderInspector(el, ctx));
+}
+// 글자 칸을 고치고 바로 버튼을 누르면 change 때문에 다시 그려져 클릭이 사라집니다. 누르는 동안에는 미뤘다가 뗀 뒤에 그립니다.
+document.addEventListener('pointerdown', () => { pointerDown = true; }, true);
+const pointerReleased = () => {
+  pointerDown = false;
+  if (inspectorPending) { inspectorPending = false; setTimeout(inspector, 0); }
+};
+document.addEventListener('pointerup', pointerReleased, true);
+document.addEventListener('pointercancel', pointerReleased, true);
+window.addEventListener('blur', pointerReleased);
 function page() { const el = $('#page'); keepFocus(el, () => renderPage(el, ctx)); }
 const prompt = mountPrompt($('#prompt-card'), ctx);
 const results = mountResults({ toolbarEl: $('#toolbar'), gridEl: $('#grid-wrap') }, ctx);
@@ -1210,7 +1426,9 @@ async function restoreSession() {
       });
       db.putResult(r).catch(() => {});
     }
+    if (r.bgStatus) r.bgStatus = '';
     await ensureUrl(r);
+    if (r.bgBlobKey && !urls.has(r.bgBlobKey)) Object.assign(r, { bgBlobKey: null, useBg: false });
   }
   // 복원 중에 새로 만든 결과가 있으면 지우지 않고 앞에 둡니다.
   state.results = [...state.results, ...saved];
@@ -1238,6 +1456,10 @@ window.addEventListener('beforeunload', (e) => {
   }
 });
 
+window.addEventListener('pnc-db-blocked', () => {
+  toast('이 앱이 다른 탭에서 예전 버전으로 열려 있어 결과를 저장하지 못하고 기다리는 중입니다. 다른 탭을 닫으면 이어서 저장합니다.', { kind: 'error' });
+});
+
 keys.onKeysChange(() => { header(); scheduleBatchPoll(3_000); });
 
 // 단축키: Ctrl+Enter 생성(일괄 생성 화면에서는 시작)
@@ -1249,5 +1471,6 @@ document.addEventListener('keydown', (e) => {
 });
 
 renderAll();
+savedFolder().then((h) => { if (h && !state.folder) { state.folder = h; inspector(); } });
 restoreSession().then(() => { results.render(); inspector(); toolbar(); prompt.syncQueue(); });
 if (!catalogFresh(state.catalog)) actions.refreshCatalog({ silent: true });
