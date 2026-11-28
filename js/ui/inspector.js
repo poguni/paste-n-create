@@ -36,7 +36,9 @@ export function renderInspector(el, ctx) {
   // 엔진이 지원하지 않는 비율은 가까운 비율로 만듭니다. 자르기는 후처리(M4)에서 합니다.
   const aspectNote = done && r.sentAspect && r.sentAspect !== r.aspect ? ` → ${r.sentAspect}로 생성` : '';
   const info = h('dl', { class: 'insp-info' },
+    r.name ? [h('dt', null, '이름'), h('dd', null, r.name)] : null,
     h('dt', null, '엔진'), h('dd', null, `${r.provider} · ${r.modelLabel}`),
+    r.jobLabel ? [h('dt', null, '작업'), h('dd', null, r.jobLabel)] : null,
     h('dt', null, '모델 ID'), h('dd', null, r.model),
     h('dt', null, '크기'), h('dd', { class: 'num' }, done ? `${r.width} × ${r.height}` : '–', ` · 요청 비율 ${r.aspect}${aspectNote}`),
     h('dt', null, '시간'), h('dd', { class: 'num' }, r.durationMs ? `${(r.durationMs / 1000).toFixed(1)}초` : '–'),

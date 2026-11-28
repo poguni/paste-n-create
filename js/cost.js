@@ -64,6 +64,8 @@ export function addUsage(usage, { engine, usd = 0, free = false, neurons = 0 }, 
 }
 
 const round6 = (n) => Math.round(n * 1e6) / 1e6;
+/** 예산 계산용 엔진: Gemini 배치는 Gemini 예산을 함께 씁니다. */
+export const budgetEngine = (engine) => (engine === 'gemini-batch' ? 'gemini' : engine);
 const fmtInt = (n) => Math.round(n).toLocaleString('en-US');
 
 /**
@@ -82,9 +84,10 @@ export function estimatePicks(picks) {
     images += n;
     if (p.engine === 'openrouter-free') orFree += n;
     else if (p.engine === 'cloudflare') cfNeurons += (Number(p.neuronsPerImage) || 0) * n;
-    else if (p.engine in byEngine) {
-      paidByEngine[p.engine] += n;
-      byEngine[p.engine] += (Number(p.unitCostUsd) || 0) * n;
+    else if (budgetEngine(p.engine) in byEngine) {
+      const e = budgetEngine(p.engine);
+      paidByEngine[e] += n;
+      byEngine[e] += (Number(p.unitCostUsd) || 0) * n;
       if (p.costIsEstimate) hasEstimate = true;
     }
   }
@@ -153,10 +156,41 @@ export function reservedOf(results) {
     if (r.settled) continue; // 이미 사용량에 기록됨(이미지 저장 중)
     if (r.engine === 'openrouter-free') orFree += 1;
     else if (r.engine === 'cloudflare') cfNeurons += Number(r.neuronsPerImage) || 0;
-    else if (r.engine in byEngine) byEngine[r.engine] += Number(r.unitCostUsd) || 0;
+    else if (budgetEngine(r.engine) in byEngine) byEngine[budgetEngine(r.engine)] += Number(r.unitCostUsd) || 0;
   }
   for (const k of Object.keys(byEngine)) byEngine[k] = round6(byEngine[k]);
   return { usd: round6(byEngine.openrouter + byEngine.gemini), byEngine, orFree, cfNeurons };
+}
+
+/**
+ * 일괄 생성 시작 전 확인 문구(PRD F4): 엔진별 요청 장 수, 예상 비용, 무료 한도로 감당할 수 있는 장 수.
+ * picks: planPicks 결과 [{ engine, label, count, unitCostUsd, neuronsPerImage }]
+ */
+export function capacityLines({ usage, settings, picks, reserved = {}, d = new Date() }) {
+  const lines = [];
+  const cf = picks.filter((p) => p.engine === 'cloudflare');
+  if (cf.length) {
+    const left = Math.max(0, CF_DAILY_NEURONS - cfNeuronsToday(usage, d) - (reserved.cfNeurons || 0));
+    const need = cf.reduce((n, p) => n + p.count * (Number(p.neuronsPerImage) || 0), 0);
+    const per = need / Math.max(1, cf.reduce((n, p) => n + p.count, 0));
+    const can = per > 0 ? Math.floor(left / per) : 0;
+    const req = cf.reduce((n, p) => n + p.count, 0);
+    lines.push({ ok: can >= req, text: `Cloudflare 오늘 남은 한도로 약 ${fmtInt(can)}장 가능 · ${fmtInt(req)}장 요청` });
+  }
+  const free = picks.filter((p) => p.engine === 'openrouter-free');
+  if (free.length) {
+    const left = Math.max(0, OR_FREE_DAILY_LIMIT - orFreeToday(usage, d) - (reserved.orFree || 0));
+    const req = free.reduce((n, p) => n + p.count, 0);
+    lines.push({ ok: left >= req, text: `OpenRouter 무료 오늘 ${left}회 남음 · ${req}장 요청` });
+  }
+  for (const [engine, key, name] of PAID_ENGINES) {
+    const ps = picks.filter((p) => budgetEngine(p.engine) === engine);
+    if (!ps.length) continue;
+    const usd = ps.reduce((n, p) => n + p.count * (Number(p.unitCostUsd) || 0), 0);
+    const left = Math.max(0, (Number(settings.budget[key]) || 0) - monthSpend(usage, engine, d) - (reserved.byEngine?.[engine] || 0));
+    lines.push({ ok: usd <= left + 1e-9, text: `${name} 예상 $${fmtUsd(usd)} · 이번 달 남은 앱 한도 $${fmtUsd(left)}` });
+  }
+  return lines;
 }
 
 /** 금액 표시: 0.1 이상은 소수 2자리, 그보다 작으면 3자리 */

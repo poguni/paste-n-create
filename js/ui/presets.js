@@ -18,7 +18,7 @@ export function renderPresets(el, ctx) {
       oninput: (e) => actions.setPresetQuery(e.target.value),
     });
     document.addEventListener('keydown', (e) => {
-      if (e.key === '/' && state.view === 'work' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) {
+      if (e.key === '/' && (state.view === 'work' || state.view === 'batch') && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) {
         e.preventDefault();
         searchInput.focus();
       }
@@ -47,5 +47,7 @@ export function renderPresets(el, ctx) {
         h('span', { class: 'panel-count' }, `${state.presets.length}개`)),
       h('label', { class: 'search' }, icon('search', 16), searchInput, h('span', { class: 'search-kbd', 'aria-hidden': 'true' }, '/'))),
     listEl,
-    h('div', { class: 'presets-foot' }, '프리셋 추가·수정은 다음 단계(M3)에서 제공합니다.'));
+    h('div', { class: 'presets-foot' },
+      h('button', { type: 'button', class: 'btn btn-sm presets-add', onclick: () => actions.editPreset() }, icon('plus', 14), '새 프리셋'),
+      h('button', { type: 'button', class: 'link-btn', onclick: () => actions.editPreset(state.presetId) }, '고른 프리셋 편집')));
 }

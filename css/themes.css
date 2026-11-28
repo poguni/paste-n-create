@@ -137,7 +137,7 @@
   grid-template-columns: var(--rail-w) var(--presets-w) minmax(0, 1fr) var(--insp-w);
   grid-template-areas: "rail header header header" "rail presets main inspector";
 }
-[data-theme="clean"] .app[data-view="settings"], [data-theme="clean"] .app[data-view="batch"] {
+[data-theme="clean"] .app[data-view="settings"] {
   grid-template-areas: "rail header header header" "rail page page page";
 }
 [data-theme="clean"] .app-header { gap: 16px; padding: 0 0 0 24px; background: var(--surface); border-bottom: 1px solid var(--line); }

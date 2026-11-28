@@ -4,12 +4,18 @@ import * as keys from './keys.js';
 import { KEY_LABELS } from './keys.js';
 import { applyTheme, loadTheme } from './theme.js';
 import { loadSettings, saveSettings, loadUsage, saveUsage, loadCatalog, saveCatalog, catalogFresh, db } from './store.js';
-import { addUsage, estimatePicks, checkBudget, reservedOf, orFreeToday, cfNeuronsToday, fmtUsd, isFreeEngine, OR_FREE_DAILY_LIMIT, CF_DAILY_NEURONS } from './cost.js';
-import { createLimiter, withRetry } from './queue.js';
+import {
+  addUsage, estimatePicks, checkBudget, reservedOf, orFreeToday, cfNeuronsToday, fmtUsd, isFreeEngine, capacityLines,
+  OR_FREE_DAILY_LIMIT, CF_DAILY_NEURONS,
+} from './cost.js';
+import { createLimiter } from './queue.js';
+import { createRunner } from './runner.js';
+import { parseList, parseCsv, buildPlan, planPicks } from './batch.js';
 import { createOpenRouterAdapter, fetchCatalog } from './engines/openrouter.js';
 import { createGeminiAdapter } from './engines/gemini.js';
+import { createGeminiBatchClient, BATCH_PRICE_FACTOR, MAX_BATCH_REQUESTS } from './engines/gemini-batch.js';
 import { createCloudflareAdapter } from './engines/cloudflare.js';
-import { DEFAULT_PRESETS, composePrompt, findPreset } from './presets.js';
+import { DEFAULT_PRESETS, composePrompt, findPreset, newPresetId, normalizePreset } from './presets.js';
 import { renderHeader } from './ui/header.js';
 import { renderPresets } from './ui/presets.js';
 import { mountPrompt } from './ui/prompt.js';
@@ -17,6 +23,7 @@ import { mountResults } from './ui/results.js';
 import { renderInspector } from './ui/inspector.js';
 import { renderPage } from './ui/pages.js';
 import { openKeyDialog } from './ui/key-dialog.js';
+import { openPresetDialog } from './ui/preset-dialog.js';
 import { keepFocus } from './dom.js';
 import { openLightbox } from './ui/lightbox.js';
 import { toast } from './ui/toast.js';
@@ -24,6 +31,7 @@ import { toast } from './ui/toast.js';
 // ───────── 상태 ─────────
 const settings0 = loadSettings();
 settings0.theme = applyTheme(loadTheme());
+const presets0 = settings0.presets || DEFAULT_PRESETS;
 
 const state = {
   view: 'work',
@@ -32,13 +40,13 @@ const state = {
   catalog: loadCatalog(),
   catalogLoading: false,
   catalogError: '',
-  presets: DEFAULT_PRESETS,
-  presetId: DEFAULT_PRESETS[0].id,
+  presets: presets0,
+  presetId: presets0[0].id,
   presetQuery: '',
   prompt: '',
   finalOverride: null,
   showFinal: false,
-  aspect: DEFAULT_PRESETS[0].aspect,
+  aspect: presets0[0].aspect,
   counts: {},
   results: [],
   currentId: null,
@@ -47,6 +55,15 @@ const state = {
   gridBg: 'checker',
   cardSize: 'm',
   engineFilter: '',
+  // 일괄 생성
+  batchInput: 'list', // 'list' | 'csv'
+  batchTab: 'input', // 'input' | 'queue'
+  listText: '',
+  csvText: '',
+  jobId: null, // 대기열 표에 보여 줄 작업
+  pausedJobs: new Set(),
+  batchChecking: false,
+  batchCheckedAt: 0,
 };
 
 // 기본 선택: 저가 모델 1장
@@ -59,19 +76,27 @@ const state = {
 let generating = false;
 let lastStartAt = 0;
 const urls = new Map(); // blobKey -> objectURL (화면 전용)
-const controllers = new Map(); // resultId -> AbortController
 
 const adapters = {
   openrouter: createOpenRouterAdapter({ getKey: keys.getKey, getCatalog: () => catalogMap }),
   gemini: createGeminiAdapter({ getKey: keys.getKey }),
   cloudflare: createCloudflareAdapter({ getKey: keys.getKey, getWorkerUrl: () => state.settings.engines.cloudflare.workerUrl }),
 };
-/** 결과 엔진 → 키·어댑터 이름. OpenRouter 무료 모델도 OpenRouter 키를 씁니다. */
-const keyEngine = (engine) => (engine === 'openrouter-free' ? 'openrouter' : engine);
+const batchClient = createGeminiBatchClient({ getKey: keys.getKey });
+/** 결과 엔진 → 키·어댑터 이름. OpenRouter 무료 모델도 OpenRouter 키를, Gemini 배치는 Gemini 키를 씁니다. */
+const keyEngine = (engine) => (engine === 'openrouter-free' ? 'openrouter' : engine === 'gemini-batch' ? 'gemini' : engine);
 let catalogMap = toCatalogMap(state.catalog);
 // 무료·유료 OpenRouter는 같은 계정이므로 동시 처리 수를 함께 셉니다.
 const limiter = createLimiter((engine) => state.settings.defaults.concurrency[engine] || 2);
-const limiterKey = keyEngine;
+const runner = createRunner({
+  limiter,
+  limiterKey: keyEngine,
+  adapterFor: (engine) => adapters[keyEngine(engine)],
+  getResult: (id) => getResult(id),
+  isPaused: (jobId) => state.pausedJobs.has(jobId),
+  // OpenRouter 무료 모델은 분당 20회 한도라 3.1초 간격으로 시작합니다.
+  minIntervalMs: (engine) => (engine === 'openrouter-free' ? 3100 : 0),
+});
 
 function toCatalogMap(c) {
   return new Map((c?.models || []).map((m) => [m.id, m]));
@@ -79,7 +104,7 @@ function toCatalogMap(c) {
 
 // ───────── 파생 값 ─────────
 export function preset() {
-  return findPreset(state.presetId);
+  return findPreset(state.presetId, state.presets);
 }
 
 function freeModelName(id) {
@@ -88,8 +113,8 @@ function freeModelName(id) {
   return name.includes(':') ? name.split(':').slice(1).join(':').trim() : name;
 }
 
-/** 엔진 칩 목록 */
-function engineOptions() {
+/** 엔진 선택지. includeBatch면 Gemini 배치(반값, 최대 24시간)도 넣습니다. */
+function engineOptions({ includeBatch = true } = {}) {
   const opts = state.settings.engines.openrouter.models.filter((m) => m.enabled).map((m) => ({
     key: `openrouter:${m.id}`, engine: 'openrouter', provider: 'OpenRouter', model: m.id, label: m.label,
     free: false, unitCostUsd: m.unitCostUsd, costIsEstimate: m.costIsEstimate,
@@ -110,11 +135,21 @@ function engineOptions() {
       free: true, disabled: true, note: state.catalogLoading ? '확인 중' : '현재 없음',
     });
   }
-  for (const m of state.settings.engines.gemini.models.filter((x) => x.enabled)) {
+  const gm = state.settings.engines.gemini.models.filter((x) => x.enabled);
+  for (const m of gm) {
     opts.push({
       key: `gemini:${m.id}`, engine: 'gemini', provider: 'Gemini', model: m.id, label: m.label,
       free: false, unitCostUsd: m.unitCostUsd, costIsEstimate: true,
     });
+  }
+  if (includeBatch) {
+    for (const m of gm) {
+      opts.push({
+        key: `gemini-batch:${m.id}`, engine: 'gemini-batch', provider: 'Gemini 배치', model: m.id, label: `${m.label} 배치`,
+        free: false, unitCostUsd: Math.round(m.unitCostUsd * BATCH_PRICE_FACTOR * 1e6) / 1e6, costIsEstimate: true,
+        hint: '반값. 결과는 길게는 24시간 뒤에 받아옵니다. 탭을 닫아도 다시 열면 이어서 받습니다.',
+      });
+    }
   }
   const cf = state.settings.engines.cloudflare;
   const cfLeft = CF_DAILY_NEURONS - cfNeuronsToday(state.usage);
@@ -130,8 +165,11 @@ function engineOptions() {
   return opts;
 }
 
+/** 프롬프트 카드의 엔진 칩: 일괄 생성 화면에서만 Gemini 배치를 보여 줍니다. */
+const chipOptions = () => engineOptions({ includeBatch: state.view === 'batch' });
+
 function picks() {
-  return engineOptions().filter((o) => !o.disabled && (state.counts[o.key] || 0) > 0)
+  return chipOptions().filter((o) => !o.disabled && (state.counts[o.key] || 0) > 0)
     .map((o) => ({ ...o, count: state.counts[o.key] }));
 }
 
@@ -140,14 +178,31 @@ function finalPrompt() {
   return composePrompt(preset(), state.prompt);
 }
 
-function generateCheck() {
+function singleCheck() {
   const p = picks();
   const estimate = estimatePicks(p);
   if (!finalPrompt()) return { ok: false, reason: '', estimate, picks: p, empty: true };
   if (!p.length) return { ok: false, reason: '엔진을 하나 이상 골라 주세요.', estimate, picks: p };
-  const b = budgetFor(estimate);
-  return { ...b, estimate, picks: p };
+  return { ...budgetFor(estimate), estimate, picks: p };
 }
+
+/** 일괄 생성: 입력 해석 → 작업 계획 → 예상 비용·한도 */
+function batchCheck() {
+  const parsed = state.batchInput === 'csv' ? parseCsv(state.csvText) : parseList(state.listText);
+  const { plan, warnings } = buildPlan({
+    items: parsed.items, picks: picks(), options: engineOptions(), presets: state.presets,
+    preset: preset(), aspect: state.aspect, counts: state.counts,
+  });
+  const pp = planPicks(plan);
+  const estimate = estimatePicks(pp);
+  const reserved = reservedOf(state.results);
+  const base = { estimate, picks: pp, plan, parsed, warnings, capacity: capacityLines({ usage: state.usage, settings: state.settings, picks: pp, reserved }) };
+  if (!parsed.items.length) return { ...base, ok: false, reason: '', empty: true };
+  if (!plan.length) return { ...base, ok: false, reason: '엔진을 하나 이상 골라 주세요(CSV의 engine 칸으로 정해도 됩니다).' };
+  return { ...base, ...budgetFor(estimate) };
+}
+
+const generateCheck = () => (state.view === 'batch' ? batchCheck() : singleCheck());
 
 /** 진행 중인 요청의 예상분까지 넣어 예산을 확인합니다. */
 function budgetFor(estimate) {
@@ -163,6 +218,28 @@ async function ensureUrl(r) {
   if (!r.blobKey || urls.has(r.blobKey)) return;
   const blob = await db.getBlob(r.blobKey).catch(() => null);
   if (blob) urls.set(r.blobKey, URL.createObjectURL(blob));
+}
+
+/** 작업(일괄 생성 한 번) 집계 */
+function jobStats(jobId) {
+  const rs = state.results.filter((r) => r.jobId === jobId);
+  const n = (s) => rs.filter((r) => r.status === s).length;
+  return {
+    total: rs.length, done: n('done'), failed: n('failed'), running: n('running'), queued: n('queued'),
+    batchWaiting: rs.filter((r) => r.status === 'running' && r.engine === 'gemini-batch').length,
+    usd: rs.reduce((s, r) => s + (r.status === 'done' && r.costUsd > 0 ? r.costUsd : 0), 0),
+    paused: state.pausedJobs.has(jobId),
+  };
+}
+
+/** 대기열 표에서 고를 수 있는 작업 목록(최근 것부터) */
+function jobList() {
+  const seen = new Map();
+  for (const r of state.results) {
+    if (!r.jobId || seen.has(r.jobId)) continue;
+    seen.set(r.jobId, { id: r.jobId, label: r.jobLabel || r.jobId, createdAt: r.createdAt });
+  }
+  return [...seen.values()].sort((a, b) => b.createdAt - a.createdAt);
 }
 
 // ───────── 저장 ─────────
@@ -183,6 +260,12 @@ function newId() {
   return `${Date.now().toString(36)}-${(seq++).toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
+function newJob(kind) {
+  const d = new Date();
+  const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return { jobId: `job-${newId()}`, jobLabel: `${kind} · ${d.getMonth() + 1}/${d.getDate()} ${hhmm}` };
+}
+
 function getResult(id) {
   return state.results.find((r) => r.id === id);
 }
@@ -193,10 +276,24 @@ function patchResult(id, patch, { save = true } = {}) {
   const r = { ...state.results[i], ...patch, v: (state.results[i].v || 0) + 1 };
   state.results[i] = r;
   if (save) db.putResult(r).catch(storageFailed);
-  results.update();
-  toolbar();
-  if (state.currentId === id) inspector();
+  scheduleRefresh(id);
   return r;
+}
+
+// 결과가 한꺼번에 많이 바뀌어도(일괄 생성) 화면은 한 프레임에 한 번만 다시 그립니다.
+let refreshQueued = false;
+let refreshInspector = false;
+function scheduleRefresh(id) {
+  if (id === state.currentId) refreshInspector = true;
+  if (refreshQueued) return;
+  refreshQueued = true;
+  requestAnimationFrame(() => {
+    refreshQueued = false;
+    results.update();
+    toolbar();
+    if (state.view === 'batch' && state.batchTab === 'queue') prompt.syncQueue();
+    if (refreshInspector) { refreshInspector = false; inspector(); }
+  });
 }
 
 let storageWarned = false;
@@ -210,9 +307,13 @@ function makeResult(opt, extra = {}) {
   return {
     id: newId(),
     sessionId: 'current',
+    jobId: null,
+    jobLabel: '',
+    name: '',
     prompt: state.prompt.trim(),
     finalPrompt: finalPrompt(),
     presetId: state.presetId,
+    removeBg: preset().removeBg || 'no',
     engine: opt.engine,
     provider: opt.provider,
     model: opt.model,
@@ -235,6 +336,8 @@ function makeResult(opt, extra = {}) {
     starred: false,
     error: null,
     retryNote: '',
+    batchName: null,
+    batchIndex: 0,
     v: 0,
     ...extra,
   };
@@ -260,62 +363,199 @@ function recordResultUsage(r0, costUsd) {
     return 0;
   }
   const usd = costUsd ?? r0.unitCostUsd;
-  recordUsage({ engine: r0.engine, usd });
+  recordUsage({ engine: keyEngine(r0.engine), usd });
   return usd;
 }
 
+/** 생성된 이미지를 저장하고 결과를 완료로 바꿉니다. */
+async function finishResult(id, out, started, r0) {
+  const costUsd = recordResultUsage(r0, out.costUsd);
+  // 이미 사용량에 들어감 → 예약분에서 빼고, 바로 저장해 탭을 닫아도 두 번 기록하지 않게 합니다.
+  if (getResult(id)) patchResult(id, { settled: true });
+  const costIsEstimate = !isFreeEngine(r0.engine) && out.costUsd == null;
+  if (!getResult(id)) return;
+  const blobKey = id;
+  await db.putBlob(blobKey, out.blob).catch(storageFailed);
+  if (!getResult(id)) { db.deleteBlob(blobKey).catch(() => {}); return; } // 저장 중에 삭제됨
+  urls.set(blobKey, URL.createObjectURL(out.blob));
+  const { width, height } = await imageSize(out.blob);
+  patchResult(id, { status: 'done', blobKey, mime: out.mime, width, height, costUsd, costIsEstimate, sentAspect: out.sentAspect || r0.aspect, durationMs: Date.now() - started, retryNote: '' });
+}
+
+/** 즉시 모드 결과 하나를 실행기에 맡깁니다. */
 async function runResult(id) {
-  const ctrl = new AbortController();
-  controllers.set(id, ctrl);
-  // 같은 결과를 다시 시도하면 새 컨트롤러가 생깁니다. 지울 때는 자기 것일 때만 지웁니다.
-  const release = () => { if (controllers.get(id) === ctrl) controllers.delete(id); };
-  const r0 = getResult(id);
-  if (!r0) { release(); return; }
-  const adapter = adapters[keyEngine(r0.engine)];
-  await limiter(limiterKey(r0.engine), async () => {
-    // 취소됐거나, 지워졌거나, 다른 실행이 이 결과를 맡았으면 시작하지 않습니다.
-    if (ctrl.signal.aborted || controllers.get(id) !== ctrl || getResult(id)?.status !== 'queued') { release(); return; }
-    const started = Date.now();
-    patchResult(id, { status: 'running', startedAt: started, retryNote: '', error: null });
-    try {
-      const out = await withRetry(
-        () => adapter.generate({ model: r0.model, prompt: r0.finalPrompt, aspect: r0.aspect, squareOnly: r0.squareOnly }, ctrl.signal),
-        { signal: ctrl.signal, onRetry: (n, err, ms) => patchResult(id, { retryNote: `${err.message} (${n}/3번째 재시도, ${ms / 1000}초 뒤)` }, { save: false }) },
-      );
-      // 생성이 끝났으면 결과를 지웠더라도 사용량은 기록합니다.
-      const costUsd = recordResultUsage(r0, out.costUsd);
-      if (getResult(id)) patchResult(id, { settled: true }, { save: false }); // 이미 사용량에 들어감 → 예약분에서 뺌
-      const costIsEstimate = !isFreeEngine(r0.engine) && out.costUsd == null;
-      if (!getResult(id)) return;
-      const blobKey = id;
-      await db.putBlob(blobKey, out.blob).catch(storageFailed);
-      if (!getResult(id)) { db.deleteBlob(blobKey).catch(() => {}); return; } // 저장 중에 삭제됨
-      urls.set(blobKey, URL.createObjectURL(out.blob));
-      const { width, height } = await imageSize(out.blob);
-      patchResult(id, { status: 'done', blobKey, mime: out.mime, width, height, costUsd, costIsEstimate, sentAspect: out.sentAspect || r0.aspect, durationMs: Date.now() - started, retryNote: '' });
-    } catch (err) {
-      // 생성이 끝난 뒤 실패(받기 실패·시간 초과 등)는 비용이 나갔을 수 있어 사용량에 넣습니다.
-      if (err?.charged) recordResultUsage(r0, err.chargedUsd);
-      if (!getResult(id)) return;
-      const aborted = err?.code === 'aborted' && !err?.charged;
-      patchResult(id, {
-        status: 'failed',
-        error: aborted ? '생성을 취소했습니다.' : (err?.message || '알 수 없는 오류가 났습니다. 다시 시도해 주세요.'),
-        errorCode: err?.code || '',
-        durationMs: Date.now() - started,
-        retryNote: '',
-      });
-      if (err?.code === 'cf-quota' && err?.quotaConfirmed) {
-        // 실제로 한도가 끝났으므로 오늘 남은 추정치를 0으로 맞춥니다(칩이 '오늘 한도 끝'으로 바뀜).
-        const left = CF_DAILY_NEURONS - cfNeuronsToday(state.usage);
-        if (left > 0) recordUsage({ engine: 'cloudflare', neurons: left });
-      }
-      if (err?.code === 'bad-key') problem(err.code, err.message, { label: '키 다시 넣기', run: () => actions.openKeys({ focus: keyEngine(r0.engine) }) });
-      if (err?.code === 'cf-setup') problem(err.code, err.message, { label: 'Cloudflare 설정 열기', run: () => actions.openSettings('set-cf') });
-    } finally {
-      release();
-    }
+  const o = await runner.run(id, {
+    onStart: (started) => patchResult(id, { status: 'running', startedAt: started, retryNote: '', error: null }),
+    onRetry: (n, err, ms) => patchResult(id, { retryNote: `${err.message} (${n}/3번째 재시도, ${ms / 1000}초 뒤)` }, { save: false }),
   });
+  if (o.kind === 'done') return finishResult(id, o.out, o.started, o.r0);
+  if (o.kind !== 'failed') return;
+  const { err, started, r0 } = o;
+  // 생성이 끝난 뒤 실패(받기 실패·시간 초과·보낸 뒤 취소 등)는 비용이 나갔을 수 있어 사용량에 넣습니다.
+  if (err?.charged) recordResultUsage(r0, err.chargedUsd);
+  // 그사이 다시 시도해 새 실행이 맡았으면(시작 시각이 다르면) 덮어쓰지 않습니다.
+  const cur = getResult(id);
+  if (!cur || cur.startedAt !== started) return;
+  const aborted = err?.code === 'aborted' && !err?.charged;
+  patchResult(id, {
+    status: 'failed',
+    error: aborted ? '생성을 취소했습니다.' : (err?.message || '알 수 없는 오류가 났습니다. 다시 시도해 주세요.'),
+    errorCode: err?.code || '',
+    durationMs: Date.now() - started,
+    retryNote: '',
+  });
+  if (err?.code === 'cf-quota' && err?.quotaConfirmed) {
+    // 실제로 한도가 끝났으므로 오늘 남은 추정치를 0으로 맞춥니다(칩이 '오늘 한도 끝'으로 바뀜).
+    const left = CF_DAILY_NEURONS - cfNeuronsToday(state.usage);
+    if (left > 0) recordUsage({ engine: 'cloudflare', neurons: left });
+  }
+  if (err?.code === 'bad-key') problem(err.code, err.message, { label: '키 다시 넣기', run: () => actions.openKeys({ focus: keyEngine(r0.engine) }) });
+  if (err?.code === 'cf-setup') problem(err.code, err.message, { label: 'Cloudflare 설정 열기', run: () => actions.openSettings('set-cf') });
+}
+
+// ───────── Gemini 배치 ─────────
+
+/** queued 상태의 Gemini 배치 결과를 모델별로 묶어 제출합니다(한 묶음 최대 200개). */
+let sessionGen = 0; // 세션 비우기마다 늘어 진행 중이던 제출을 멈춥니다.
+
+async function submitBatches(ids) {
+  const gen = sessionGen;
+  const list = ids.map(getResult).filter((r) => r?.engine === 'gemini-batch' && r.status === 'queued');
+  const byModel = new Map();
+  for (const r of list) byModel.set(r.model, [...(byModel.get(r.model) || []), r.id]);
+  for (const [model, rids] of byModel) {
+    for (let i = 0; i < rids.length; i += MAX_BATCH_REQUESTS) {
+      if (gen !== sessionGen) return;
+      // 앞 묶음을 제출하는 사이 취소·삭제된 항목은 빼고 보냅니다.
+      const chunk = rids.slice(i, i + MAX_BATCH_REQUESTS).map(getResult).filter((r) => r?.status === 'queued');
+      if (!chunk.length) continue;
+      const now = Date.now();
+      for (const r of chunk) patchResult(r.id, { status: 'running', startedAt: now, submitting: true, retryNote: '배치 제출 중…', error: null });
+      try {
+        const { name } = await batchClient.submit(model, chunk.map((r) => ({ key: r.id, prompt: r.finalPrompt, aspect: r.aspect })));
+        let cancelAfter = gen !== sessionGen;
+        chunk.forEach((r, k) => {
+          if (getResult(r.id)?.cancelRequested) cancelAfter = true;
+          patchResult(r.id, { batchName: name, batchIndex: k, batchSize: chunk.length, submitting: false, retryNote: '배치 처리 중 · 길게는 24시간 걸립니다' });
+        });
+        // 제출하는 동안 취소를 눌렀으면 이름을 받자마자 묶음 전체를 취소합니다.
+        if (cancelAfter) cancelBatch(name, { quiet: gen !== sessionGen });
+      } catch (err) {
+        // 연결이 끊기거나 시간이 지나면 서버에는 제출됐을 수 있습니다. 다시 제출하면 두 번 청구될 수 있어 따로 표시합니다.
+        const unknown = err?.code === 'network';
+        for (const r of chunk) {
+          patchResult(r.id, {
+            status: 'failed', submitting: false, cancelRequested: false, retryNote: '',
+            error: unknown ? err.message : `배치 제출에 실패했습니다. ${err?.message || ''}`.trim(),
+            errorCode: unknown ? 'batch-unknown' : err?.code || 'gm-batch',
+          });
+        }
+        if (err?.code === 'bad-key') problem(err.code, err.message, { label: '키 다시 넣기', run: () => actions.openKeys({ focus: 'gemini' }) });
+      }
+    }
+  }
+  scheduleBatchPoll(5_000);
+}
+
+/** 배치 하나의 예상 비용을 사용량에 넣습니다(결과를 받지 못해도 청구됐을 수 있을 때, 안전한 쪽). */
+function chargeBatchEstimate(rs) {
+  const usd = rs.filter((r) => !r.settled).reduce((n, r) => n + (Number(r.unitCostUsd) || 0), 0);
+  if (usd > 0) recordUsage({ engine: 'gemini', usd });
+  return usd;
+}
+
+const waitingBatches = () => state.results.filter((r) => r.engine === 'gemini-batch' && r.status === 'running' && r.batchName);
+
+/** 제출된 배치들의 상태를 확인하고, 끝난 것은 결과를 채웁니다. */
+async function checkBatches({ manual = false } = {}) {
+  const waiting = waitingBatches();
+  if (!waiting.length || state.batchChecking) return;
+  if (!keys.hasKey('gemini')) {
+    if (manual) {
+      const have = await ensureKeys(['gemini']);
+      if (!have?.has('gemini')) return;
+    } else return;
+  }
+  state.batchChecking = true;
+  prompt.syncQueue();
+  const groups = new Map();
+  for (const r of waitingBatches()) groups.set(r.batchName, [...(groups.get(r.batchName) || []), r]);
+  try {
+    for (const [name, rs] of groups) {
+      // 결과에 key가 없을 때 제출 순서로 맞추므로, 제출 때의 위치로 배열을 만듭니다(지운 항목 자리는 비움).
+      const keysAt = [];
+      for (const r of rs) keysAt[r.batchIndex] = r.id;
+      let st;
+      try {
+        st = await batchClient.status(name, keysAt);
+      } catch (err) {
+        if (manual) toast(`배치 상태를 확인하지 못했습니다. ${err?.message || ''}`, { kind: 'error' });
+        continue;
+      }
+      // 48시간이 지나도 끝나지 않았거나 서버에서 사라진 배치는 더 기다리지 않습니다.
+      const tooOld = Date.now() - (rs[0].startedAt || 0) > 49 * 3600_000;
+      if (st.state === 'missing' || ((st.state === 'pending' || st.state === 'running') && tooOld)) {
+        for (const r of rs) patchResult(r.id, { status: 'failed', error: `${st.error || '48시간이 지나 배치를 더 기다리지 않습니다.'} 다시 시도하거나 다른 엔진을 써 주세요.`, errorCode: 'batch-missing', retryNote: '' });
+        continue;
+      }
+      if (st.state === 'pending' || st.state === 'running') {
+        const t = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+        for (const r of rs) patchResult(r.id, { retryNote: `배치 ${st.state === 'running' ? '처리 중' : '대기 중'} · 마지막 확인 ${t}` }, { save: false });
+        continue;
+      }
+      if (!st.results) {
+        // 끝났다는데 결과를 찾지 못했으면 청구는 됐을 수 있어 예상 비용을 사용량에 넣습니다.
+        const charged = st.resultsMissing ? chargeBatchEstimate(rs) : 0;
+        const why = { failed: '배치가 실패했습니다.', cancelled: '배치를 취소했습니다.', expired: '48시간 안에 끝나지 않아 배치가 만료되었습니다.' }[st.state];
+        for (const r of rs) {
+          patchResult(r.id, {
+            status: 'failed', settled: charged > 0 || r.settled, retryNote: '', errorCode: `batch-${st.state}`,
+            error: `${why} ${st.error || ''} ${charged ? '예상 비용을 사용량에 넣었습니다.' : ''} 다시 시도하거나 다른 엔진을 써 주세요.`.replace(/\s+/g, ' ').trim(),
+          });
+        }
+        continue;
+      }
+      for (const r of rs) {
+        const item = st.results.get(r.id);
+        if (item?.blob) {
+          await finishResult(r.id, { blob: item.blob, mime: item.mime, costUsd: null, sentAspect: r.aspect }, r.startedAt, r);
+        } else {
+          const cancelled = st.state === 'cancelled' && !item;
+          patchResult(r.id, {
+            status: 'failed', retryNote: '', errorCode: cancelled ? 'batch-cancelled' : 'batch-item',
+            error: cancelled ? 'Gemini 배치를 취소했습니다.' : item?.error || '배치 결과에 이 항목이 없습니다. 다시 시도해 주세요.',
+          });
+        }
+      }
+      const done = rs.filter((r) => getResult(r.id)?.status === 'done').length;
+      toast(`Gemini 배치 결과를 받았습니다. ${done}장 완료${rs.length - done ? `, ${rs.length - done}장 실패` : ''}.`);
+    }
+  } finally {
+    state.batchChecking = false;
+    state.batchCheckedAt = Date.now();
+    prompt.syncQueue();
+    scheduleBatchPoll();
+  }
+}
+
+let pollTimer = 0;
+/** 기다리는 배치가 있고 키가 있으면 1분마다 확인합니다. */
+function scheduleBatchPoll(ms = 60_000) {
+  clearTimeout(pollTimer);
+  if (!waitingBatches().length) return;
+  pollTimer = setTimeout(() => { if (keys.hasKey('gemini')) checkBatches(); else scheduleBatchPoll(); }, ms);
+}
+
+/** queued 결과들을 실행합니다(즉시 모드는 실행기, Gemini 배치는 묶어서 제출). */
+function dispatch(ids) {
+  const batch = [];
+  for (const id of ids) {
+    const r = getResult(id);
+    if (!r || r.status !== 'queued') continue;
+    if (r.engine === 'gemini-batch') batch.push(id);
+    else runResult(id);
+  }
+  if (batch.length) submitBatches(batch);
 }
 
 // 같은 문제가 여러 카드에서 한꺼번에 나도 안내는 한 번만 띄웁니다.
@@ -353,33 +593,39 @@ function budgetOk(est) {
   return b.ok;
 }
 
-/**
- * 결과 하나를 다시 만들기 전: 예산 → 키. 키 창을 기다리는 사이 다른 요청이 예약될 수 있으므로,
- * 부른 쪽은 이 함수가 끝난 뒤 await 없이 budgetOk를 다시 확인하고 바로 queued로 바꿔야 합니다.
- */
-async function preflightOne(engine, est) {
-  if (!budgetOk(est)) return false;
-  const have = await ensureKeys([keyEngine(engine)]);
-  return Boolean(have?.has(keyEngine(engine)));
+const estimateOf = (rs) => estimatePicks(rs.map((r) => ({ engine: r.engine, unitCostUsd: r.unitCostUsd, neuronsPerImage: r.neuronsPerImage, count: 1 })));
+
+function skippedToast(skipped, count) {
+  if (!skipped.length) return;
+  const names = [...new Set(skipped.map((e) => KEY_LABELS[keyEngine(e)]))].join(', ');
+  toast(`${names} 키가 없어 ${count}장은 건너뛰었습니다.`);
 }
 
-function startCreated(list) {
-  lastStartAt = Date.now();
-  const created = [];
-  for (const p of list) for (let i = 0; i < p.count; i++) created.push(makeResult(p));
+/** 새 결과를 목록에 넣고(맨 앞, 또는 원래 결과 바로 뒤) 저장한 뒤 실행합니다. */
+function addAndRun(created, { after = null, select = true } = {}) {
   if (!created.length) return;
-  state.results = [...created, ...state.results];
-  state.currentId = created[0].id;
+  lastStartAt = Date.now();
+  if (after) {
+    for (const n of created) {
+      const idx = state.results.findIndex((x) => x.id === n.sourceId);
+      if (idx >= 0) state.results.splice(idx + 1, 0, n); else state.results.unshift(n);
+    }
+  } else state.results = [...created, ...state.results];
+  if (select) state.currentId = created[0].id;
   for (const r of created) db.putResult(r).catch(storageFailed);
   results.update();
   toolbar();
   inspector();
-  for (const r of created) runResult(r.id);
+  dispatch(created.map((r) => r.id));
 }
 
 // ───────── 동작 ─────────
 const actions = {
   navigate(view) {
+    if (view === state.view) return;
+    // 일괄 생성은 프롬프트별 보기(행 = 프롬프트, 열 = 엔진)로 시작합니다(DESIGN 6.7).
+    if (view === 'batch') state.groupBy = 'prompt';
+    else if (view === 'work' && state.view === 'batch') state.groupBy = 'engine';
     state.view = view;
     renderAll();
   },
@@ -391,7 +637,7 @@ const actions = {
   },
 
   selectPreset(id) {
-    const p = findPreset(id);
+    const p = findPreset(id, state.presets);
     state.presetId = p.id;
     state.aspect = p.aspect;
     state.finalOverride = null;
@@ -442,62 +688,168 @@ const actions = {
     prompt.sync();
   },
 
+  // ── 입력 방식(한 줄 · 목록 · CSV)과 대기열 탭 ──
+  setInputMode(mode) {
+    if (mode === 'single') { actions.navigate('work'); return; }
+    state.batchInput = mode;
+    state.batchTab = 'input';
+    if (state.view !== 'batch') actions.navigate('batch');
+    else prompt.render();
+  },
+
+  showQueue() {
+    state.batchTab = 'queue';
+    if (!state.jobId) state.jobId = jobList()[0]?.id || null;
+    if (state.view !== 'batch') actions.navigate('batch');
+    else prompt.render();
+  },
+
+  setListText(t) { state.listText = t; prompt.syncGenerate(); },
+  setCsvText(t) { state.csvText = t; prompt.syncGenerate(); },
+  selectJob(jobId) { state.jobId = jobId; prompt.syncQueue(); },
+
   async generate() {
+    if (state.view === 'batch') { if (state.batchTab === 'input') actions.startBatch(); return; }
     // 키 입력을 기다리는 동안이나 방금(0.8초 안) 시작했으면 무시합니다(실수로 두 번 눌러 같은 작업이 두 번 나가지 않게).
     if (generating || Date.now() - lastStartAt < 800) return;
     generating = true;
     try {
-      const chk0 = generateCheck();
+      const chk0 = singleCheck();
       if (!chk0.ok) { if (chk0.reason) toast(chk0.reason, { kind: 'error' }); return; }
       const have = await ensureKeys(chk0.picks.map((p) => keyEngine(p.engine)));
       if (!have) return;
       // 키 입력을 기다리는 동안 상태가 바뀌었을 수 있어 다시 확인합니다.
-      const chk = generateCheck();
+      const chk = singleCheck();
       if (!chk.ok) { if (chk.reason) toast(chk.reason, { kind: 'error' }); return; }
       const ready = chk.picks.filter((p) => have.has(keyEngine(p.engine)));
       const skipped = chk.picks.filter((p) => !have.has(keyEngine(p.engine)));
       if (!ready.length) { toast('키가 없어 시작하지 못했습니다. 키 입력 창에서 키를 넣어 주세요.', { kind: 'error' }); return; }
-      if (skipped.length) {
-        const names = [...new Set(skipped.map((p) => KEY_LABELS[keyEngine(p.engine)]))].join(', ');
-        toast(`${names} 키가 없어 ${skipped.reduce((n, p) => n + p.count, 0)}장은 건너뛰었습니다.`);
-      }
-      startCreated(ready);
+      skippedToast(skipped.map((p) => p.engine), skipped.reduce((n, p) => n + p.count, 0));
+      const created = [];
+      for (const p of ready) for (let i = 0; i < p.count; i++) created.push(makeResult(p));
+      addAndRun(created);
     } finally {
       generating = false;
     }
   },
 
-  async retry(id) {
-    const r = getResult(id);
-    if (!r || r.status !== 'failed') return;
-    const est = estimatePicks([{ engine: r.engine, unitCostUsd: r.unitCostUsd, neuronsPerImage: r.neuronsPerImage, count: 1 }]);
-    if (!(await preflightOne(r.engine, est))) return;
-    if (getResult(id)?.status !== 'failed') return;
-    if (!budgetOk(est)) return;
-    patchResult(id, { status: 'queued', error: null, errorCode: '', retryNote: '', settled: false });
-    runResult(id);
+  /** 일괄 생성 시작: 계획 → 키 → 다시 확인 → 결과 만들기(같은 작업 ID) → 실행 */
+  async startBatch() {
+    if (generating || Date.now() - lastStartAt < 800) return;
+    generating = true;
+    try {
+      const chk0 = batchCheck();
+      if (!chk0.ok) { if (chk0.reason) toast(chk0.reason, { kind: 'error' }); return; }
+      const have = await ensureKeys(chk0.plan.map((p) => keyEngine(p.opt.engine)));
+      if (!have) return;
+      const chk = batchCheck();
+      if (!chk.ok) { if (chk.reason) toast(chk.reason, { kind: 'error' }); return; }
+      const ready = chk.plan.filter((p) => have.has(keyEngine(p.opt.engine)));
+      const skipped = chk.plan.filter((p) => !have.has(keyEngine(p.opt.engine)));
+      if (!ready.length) { toast('키가 없어 시작하지 못했습니다. 키 입력 창에서 키를 넣어 주세요.', { kind: 'error' }); return; }
+      skippedToast(skipped.map((p) => p.opt.engine), skipped.reduce((n, p) => n + p.count, 0));
+      const job = newJob('일괄');
+      const created = [];
+      // 입력 순서대로 만들어 목록 맨 앞에 넣습니다(화면 위에서부터 입력 순서).
+      for (const p of ready) {
+        for (let i = 0; i < p.count; i++) {
+          created.push(makeResult(p.opt, {
+            ...job, name: p.name, prompt: p.prompt, finalPrompt: p.finalPrompt, presetId: p.presetId, aspect: p.aspect, removeBg: p.removeBg,
+          }));
+        }
+      }
+      state.jobId = job.jobId;
+      state.batchTab = 'queue';
+      prompt.render();
+      addAndRun(created);
+      toast(`${created.length}장을 대기열에 넣었습니다.`);
+    } finally {
+      generating = false;
+    }
   },
 
-  /** 같은 프롬프트로 다른 엔진(모델)에서 새로 만듭니다. */
-  async regenerateWith(id, optKey) {
-    const r = getResult(id);
-    const opt = engineOptions().find((o) => o.key === optKey);
-    if (!r || !opt) return;
-    if (opt.disabled) { toast(`${opt.label}: ${opt.hint || opt.note || '지금은 쓸 수 없습니다.'}`, { kind: 'error' }); return; }
-    const est = estimatePicks([{ ...opt, count: 1 }]);
-    if (!(await preflightOne(opt.engine, est))) return;
-    if (!getResult(id)) return;
-    if (!budgetOk(est)) return;
-    const n = makeResult(opt, { prompt: r.prompt, finalPrompt: r.finalPrompt, presetId: r.presetId, aspect: r.aspect });
-    const idx = state.results.findIndex((x) => x.id === id);
-    state.results.splice(idx + 1, 0, n);
-    state.currentId = n.id;
-    db.putResult(n).catch(storageFailed);
-    results.update();
-    toolbar();
-    inspector();
-    runResult(n.id);
+  pauseJob(jobId) {
+    state.pausedJobs.add(jobId);
+    prompt.syncQueue();
+    toast('일시 정지했습니다. 이미 시작한 요청은 끝까지 진행합니다. Gemini 배치는 서버에서 계속 처리됩니다.');
   },
+
+  resumeJob(jobId) {
+    state.pausedJobs.delete(jobId);
+    runner.wake();
+    prompt.syncQueue();
+  },
+
+  /** 작업의 남은 것(대기·진행 중)을 취소합니다. Gemini 배치는 서버에 취소를 요청합니다. */
+  async cancelJob(jobId) {
+    const rs = state.results.filter((r) => r.jobId === jobId && (r.status === 'queued' || r.status === 'running'));
+    if (!rs.length) return;
+    if (!confirm(`남은 ${rs.length}장을 취소합니다. 이미 생성 중인 요청은 비용이 청구될 수 있습니다. 계속할까요?`)) return;
+    state.pausedJobs.delete(jobId);
+    const batches = new Set();
+    for (const r of rs) {
+      if (r.engine === 'gemini-batch' && r.batchName) { batches.add(r.batchName); continue; }
+      actions.cancel(r.id, { quiet: true }); // 대기·생성 중·배치 제출 중 모두 처리
+    }
+    for (const name of batches) await cancelBatch(name);
+    runner.wake();
+  },
+
+  /** 실패한 결과를 다시 시도합니다(여러 개를 한꺼번에). */
+  async retryMany(ids) {
+    const list = ids.map(getResult).filter((r) => r?.status === 'failed');
+    if (!list.length) return;
+    const unsure = list.filter((r) => r.errorCode === 'batch-unknown' || r.errorCode === 'interrupted-running');
+    if (unsure.length && !confirm(`${unsure.length}장은 요청이 이미 처리됐을 수 있습니다(연결 끊김·탭 닫기). 다시 보내면 두 번 청구될 수 있습니다. 계속할까요?`)) return;
+    if (!budgetOk(estimateOf(list))) return;
+    const have = await ensureKeys(list.map((r) => keyEngine(r.engine)));
+    if (!have) return;
+    const ready = list.map((r) => getResult(r.id)).filter((r) => r?.status === 'failed' && have.has(keyEngine(r.engine)));
+    const skipped = list.filter((r) => !have.has(keyEngine(r.engine)));
+    skippedToast(skipped.map((r) => r.engine), skipped.length);
+    if (!ready.length) return;
+    // 키 창을 기다리는 사이 다른 요청이 예약됐을 수 있으므로 await 없이 바로 확인하고 대기 상태로 바꿉니다.
+    if (!budgetOk(estimateOf(ready))) return;
+    let unpaused = false;
+    for (const r of ready) {
+      if (r.jobId && state.pausedJobs.delete(r.jobId)) unpaused = true;
+      patchResult(r.id, { status: 'queued', error: null, errorCode: '', retryNote: '', settled: false, batchName: null, submitting: false, cancelRequested: false });
+    }
+    // 다시 시도하면서 작업의 일시 정지를 풀었으므로 기다리던 나머지도 깨웁니다.
+    if (unpaused) runner.wake();
+    dispatch(ready.map((r) => r.id));
+  },
+
+  retry(id) { return actions.retryMany([id]); },
+
+  retryFailed(jobId) {
+    return actions.retryMany(state.results.filter((r) => r.jobId === jobId && r.status === 'failed').map((r) => r.id));
+  },
+
+  /** 같은 프롬프트·프리셋으로 다른 엔진(모델)에서 새로 만듭니다. 여러 장이면 새 작업으로 묶습니다. */
+  async regenerateMany(ids, optKey) {
+    const srcs = ids.map(getResult).filter(Boolean);
+    const opt = engineOptions().find((o) => o.key === optKey);
+    if (!srcs.length || !opt) return;
+    if (opt.disabled) { toast(`${opt.label}: ${opt.hint || opt.note || '지금은 쓸 수 없습니다.'}`, { kind: 'error' }); return; }
+    const est = estimatePicks([{ ...opt, count: srcs.length }]);
+    if (!budgetOk(est)) return;
+    const have = await ensureKeys([keyEngine(opt.engine)]);
+    if (!have?.has(keyEngine(opt.engine))) return;
+    const alive = srcs.filter((r) => getResult(r.id));
+    if (!alive.length) return;
+    if (!budgetOk(estimatePicks([{ ...opt, count: alive.length }]))) return;
+    const job = alive.length > 1 || opt.engine === 'gemini-batch' ? newJob('다시 생성') : null;
+    const created = alive.map((r) => makeResult(opt, {
+      ...(job || { jobId: r.jobId, jobLabel: r.jobLabel }),
+      sourceId: r.id, name: r.name, prompt: r.prompt, finalPrompt: r.finalPrompt, presetId: r.presetId, aspect: r.aspect, removeBg: r.removeBg,
+    }));
+    if (job) state.jobId = job.jobId;
+    addAndRun(created, { after: true });
+    if (alive.length > 1) toast(`${alive.length}장을 ${opt.label}(으)로 다시 만듭니다.`);
+  },
+
+  regenerateWith(id, optKey) { return actions.regenerateMany([id], optKey); },
 
   regenerate(id) {
     const r = getResult(id);
@@ -507,17 +859,35 @@ const actions = {
     actions.regenerateWith(id, opt.key);
   },
 
-  cancel(id) {
+  cancel(id, { quiet = false } = {}) {
     const r = getResult(id);
-    controllers.get(id)?.abort();
+    if (!r) return;
+    if (r.engine === 'gemini-batch' && r.status === 'running' && !r.batchName) {
+      // 제출 중: 작업 이름을 받자마자 묶음 전체를 취소합니다.
+      patchResult(id, { cancelRequested: true, retryNote: '제출이 끝나면 취소합니다…' });
+      return;
+    }
+    if (r.engine === 'gemini-batch' && r.batchName) {
+      // 배치는 한 장만 따로 취소할 수 없습니다.
+      const n = state.results.filter((x) => x.batchName === r.batchName && x.status === 'running').length;
+      if (!quiet && !confirm(`Gemini 배치는 묶음 전체(${n}장)를 함께 취소합니다. 계속할까요?`)) return;
+      cancelBatch(r.batchName);
+      return;
+    }
+    runner.cancel(id);
     // 아직 차례를 기다리던 작업은 바로 '취소됨'으로 바꿉니다(시작 전이라 비용 없음).
-    if (r?.status === 'queued') patchResult(id, { status: 'failed', error: '생성을 취소했습니다.', errorCode: 'aborted' });
+    if (r.status === 'queued') patchResult(id, { status: 'failed', error: '생성을 취소했습니다.', errorCode: 'aborted' });
   },
 
   remove(id) {
     const r = getResult(id);
     if (!r) return;
-    controllers.get(id)?.abort();
+    if (r.engine === 'gemini-batch' && r.status === 'running') {
+      // 서버의 배치는 계속 처리되어 청구되므로 예상 비용을 사용량에 넣습니다.
+      const usd = chargeBatchEstimate([r]);
+      if (usd) toast(`배치는 서버에서 계속 처리되어 예상 비용 $${fmtUsd(usd)}를 사용량에 넣었습니다.`);
+    }
+    runner.cancel(id);
     state.results = state.results.filter((x) => x.id !== id);
     db.deleteResult(id).catch(() => {});
     if (r.blobKey) {
@@ -530,12 +900,12 @@ const actions = {
     results.update();
     toolbar();
     inspector();
+    prompt.syncQueue();
   },
 
   toggleStar(id) {
     const r = getResult(id);
     if (r) patchResult(id, { starred: !r.starred });
-    toolbar();
   },
 
   select(id) {
@@ -565,7 +935,7 @@ const actions = {
     const idx = state.results.filter((x) => x.status === 'done').reverse().findIndex((x) => x.id === id) + 1;
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${r.presetId}_${String(idx).padStart(3, '0')}.${ext}`;
+    a.download = `${r.name || r.presetId}_${String(idx).padStart(3, '0')}.${ext}`;
     a.click();
   },
 
@@ -588,19 +958,27 @@ const actions = {
 
   async clearSession() {
     if (!state.results.length) return;
-    if (!confirm(`결과 ${state.results.length}장을 모두 지웁니다. 내려받지 않은 이미지는 되살릴 수 없습니다. 계속할까요?`)) return;
-    for (const c of controllers.values()) c.abort();
+    const waiting = waitingBatches().length;
+    const extra = waiting ? ` 처리 중인 Gemini 배치 ${waiting}장의 결과도 받지 않게 됩니다. 배치는 서버에서 계속 처리되어 청구되므로 예상 비용을 사용량에 넣습니다.` : '';
+    if (!confirm(`결과 ${state.results.length}장을 모두 지웁니다. 내려받지 않은 이미지는 되살릴 수 없습니다.${extra} 계속할까요?`)) return;
+    sessionGen++;
+    chargeBatchEstimate(state.results.filter((r) => r.engine === 'gemini-batch' && r.status === 'running'));
+    runner.cancelAll();
     for (const u of urls.values()) URL.revokeObjectURL(u);
     urls.clear();
     state.results = [];
     state.currentId = null;
+    state.jobId = null;
+    state.pausedJobs.clear();
     await db.clearAll().catch(() => {});
     renderAll();
     toast('세션을 비웠습니다.');
   },
 
+  checkBatches() { return checkBatches({ manual: true }); },
+
   openKeys(opts = {}) {
-    return openKeyDialog(keyDialogOpts(opts)).finally(header);
+    return openKeyDialog(keyDialogOpts(opts)).finally(() => { header(); prompt.syncQueue(); scheduleBatchPoll(3_000); });
   },
 
   /** 설정 화면을 열고 해당 구역으로 이동합니다. */
@@ -619,6 +997,60 @@ const actions = {
       toast(err?.message || 'Gemini 모델 목록을 불러오지 못했습니다.', { kind: 'error' });
       return null;
     }
+  },
+
+  // ── 프리셋 관리 (PRD F5) ──
+  async editPreset(id = null) {
+    const isNew = !id;
+    const base = isNew
+      ? { id: newPresetId(state.presets), name: '', summary: '', aspect: state.aspect, removeBg: 'no', swatch: ['#D5D8DE', '#8A909C'], template: '{subject}' }
+      : findPreset(id, state.presets);
+    const res = await openPresetDialog({ preset: base, isNew, canDelete: state.presets.length > 1 });
+    if (!res) return;
+    if (res.action === 'delete') return actions.deletePreset(base.id);
+    if (res.action === 'duplicate') return actions.duplicatePreset(base.id);
+    const p = normalizePreset({ ...res.preset, id: base.id });
+    if (!p) return;
+    savePresets(isNew ? [...state.presets, p] : state.presets.map((x) => (x.id === p.id ? p : x)));
+    if (isNew || state.presetId === p.id) actions.selectPreset(p.id);
+    toast(isNew ? `프리셋 "${p.name}"을 만들었습니다.` : `프리셋 "${p.name}"을 저장했습니다.`);
+  },
+
+  duplicatePreset(id) {
+    const src = findPreset(id, state.presets);
+    const copyP = { ...src, id: newPresetId(state.presets), name: `${src.name} 복사본`.slice(0, 40) };
+    const i = state.presets.findIndex((p) => p.id === id);
+    const list = [...state.presets];
+    list.splice(i + 1, 0, copyP);
+    savePresets(list);
+    actions.selectPreset(copyP.id);
+    toast(`"${copyP.name}"을 만들었습니다.`);
+  },
+
+  deletePreset(id) {
+    if (state.presets.length <= 1) return;
+    const p = findPreset(id, state.presets);
+    if (!confirm(`프리셋 "${p.name}"을 지울까요? 기본 프리셋은 설정에서 "기본값으로 되돌리기"로 되살릴 수 있습니다.`)) return;
+    savePresets(state.presets.filter((x) => x.id !== id));
+    if (state.presetId === id) actions.selectPreset(state.presets[0].id);
+  },
+
+  movePreset(id, d) {
+    const list = [...state.presets];
+    const i = list.findIndex((p) => p.id === id);
+    const j = i + d;
+    if (i < 0 || j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    savePresets(list);
+  },
+
+  resetPresets() {
+    if (!confirm('프리셋을 기본 22종으로 되돌립니다. 직접 만든 프리셋은 지워집니다. 계속할까요?')) return;
+    state.settings.presets = null;
+    persistSettings();
+    state.presets = DEFAULT_PRESETS;
+    if (!state.presets.some((p) => p.id === state.presetId)) state.presetId = state.presets[0].id;
+    renderAll();
   },
 
   // 설정
@@ -653,6 +1085,32 @@ const actions = {
   },
 };
 
+function savePresets(list) {
+  state.presets = list;
+  state.settings.presets = list;
+  persistSettings();
+  presets();
+  prompt.sync();
+  if (state.view === 'settings') page();
+}
+
+async function cancelBatch(name, { quiet = false } = {}) {
+  try {
+    if (!keys.hasKey('gemini')) {
+      if (quiet) return;
+      const have = await ensureKeys(['gemini']);
+      if (!have?.has('gemini')) return;
+    }
+    await batchClient.cancel(name);
+  } catch (err) {
+    if (!quiet) toast(`배치 취소 요청이 실패했습니다. ${err?.message || ''} Google AI Studio에서 직접 취소해 주세요.`, { kind: 'error' });
+    return;
+  }
+  // 취소해도 이미 끝난 항목은 청구되고 결과도 받을 수 있으므로, 상태를 한 번 더 확인해 정리합니다.
+  for (const r of state.results.filter((x) => x.batchName === name && x.status === 'running')) patchResult(r.id, { retryNote: '취소 요청함 · 끝난 항목 확인 중' }, { save: false });
+  setTimeout(() => checkBatches(), 3_000);
+}
+
 // ───────── 화면 ─────────
 const $ = (sel) => document.querySelector(sel);
 const appEl = $('#app');
@@ -663,11 +1121,15 @@ const ctx = {
   keys,
   preset,
   engineOptions,
+  chipOptions,
   picks,
   finalPrompt,
   generateCheck,
   urlFor,
   getResult,
+  jobStats,
+  jobList,
+  waitingBatches,
   catalogInfo: (id) => catalogMap.get(id),
 };
 
@@ -677,17 +1139,44 @@ function inspector() { const el = $('#inspector'); keepFocus(el, () => renderIns
 function page() { const el = $('#page'); keepFocus(el, () => renderPage(el, ctx)); }
 const prompt = mountPrompt($('#prompt-card'), ctx);
 const results = mountResults({ toolbarEl: $('#toolbar'), gridEl: $('#grid-wrap') }, ctx);
-function toolbar() { results.toolbar(); }
+
+// 브라우저가 예전 index.html을 캐시하고 있어도 동작하도록 없으면 만듭니다.
+const progressEl = $('#job-progress') || (() => {
+  const el = document.createElement('div');
+  el.className = 'job-progress';
+  el.id = 'job-progress';
+  el.hidden = true;
+  el.setAttribute('role', 'progressbar');
+  el.setAttribute('aria-label', '일괄 생성 진행률');
+  el.append(document.createElement('span'));
+  appEl.after(el);
+  return el;
+})();
+function toolbar() {
+  results.toolbar();
+  // 일괄 생성 진행률(헤더 아래 4px 막대)
+  const s = state.jobId ? jobStats(state.jobId) : null;
+  const active = state.view === 'batch' && s && s.total > 0;
+  progressEl.hidden = !active;
+  if (active) {
+    const pct = Math.round(((s.done + s.failed) / s.total) * 100);
+    progressEl.firstElementChild.style.width = `${pct}%`;
+    progressEl.setAttribute('aria-valuenow', String(pct));
+    progressEl.dataset.paused = String(s.paused);
+  }
+}
 
 function renderAll() {
   appEl.dataset.view = state.view;
   header();
-  if (state.view === 'work') {
+  if (state.view === 'work' || state.view === 'batch') {
     presets();
     prompt.render();
     results.render();
     inspector();
+    toolbar();
   } else {
+    progressEl.hidden = true;
     page();
   }
 }
@@ -699,11 +1188,26 @@ async function restoreSession() {
   // 복원 중에 이미 화면에 올라온(진행 중일 수 있는) 결과는 저장본보다 화면 쪽을 남깁니다.
   saved = saved.filter((x) => !state.results.some((r) => r.id === x.id));
   saved.sort((a, b) => b.createdAt - a.createdAt);
+  let interrupted = 0;
   for (const r of saved) {
-    if (r.status === 'queued' || r.status === 'running') {
-      r.status = 'failed';
-      r.error = '새로 고침이나 탭 닫기로 중단되었습니다. 다시 시도해 주세요.';
-      r.retryNote = '';
+    // 제출된 Gemini 배치는 서버에서 계속 처리되므로 그대로 두고 다시 확인합니다.
+    const serverSide = r.engine === 'gemini-batch' && r.status === 'running' && r.batchName;
+    if (r.status === 'queued') {
+      // 아직 보내지 않은 요청: "이어서 하기"로 다시 보냅니다.
+      Object.assign(r, { status: 'failed', error: '새로 고침이나 탭 닫기로 중단되었습니다. 다시 시도해 주세요.', errorCode: 'interrupted', retryNote: '' });
+      interrupted++;
+      db.putResult(r).catch(() => {});
+    } else if (r.status === 'running' && !serverSide) {
+      const submitting = r.engine === 'gemini-batch';
+      // 이미 보낸 요청: 처리돼 청구됐을 수 있어(배치 제출은 결과가 불확실) 자동으로 다시 보내지 않습니다.
+      if (!submitting && !r.settled) recordResultUsage(r, null);
+      Object.assign(r, {
+        status: 'failed', retryNote: '', settled: true, submitting: false,
+        errorCode: submitting ? 'batch-unknown' : 'interrupted-running',
+        error: submitting
+          ? '배치를 제출하는 중에 탭이 닫혀 제출 여부를 알 수 없습니다. Google AI Studio에서 배치 목록을 확인한 뒤 다시 시도해 주세요.'
+          : '생성 중에 탭이 닫혀 중단되었습니다. 이미 처리됐을 수 있어 예상 사용량을 기록했습니다. 필요하면 다시 시도해 주세요.',
+      });
       db.putResult(r).catch(() => {});
     }
     await ensureUrl(r);
@@ -711,25 +1215,39 @@ async function restoreSession() {
   // 복원 중에 새로 만든 결과가 있으면 지우지 않고 앞에 둡니다.
   state.results = [...state.results, ...saved];
   state.currentId = state.currentId || state.results[0]?.id || null;
+  state.jobId = state.jobId || jobList()[0]?.id || null;
+  if (interrupted) {
+    toast(`탭을 닫거나 새로 고쳐서 중단된 작업이 ${interrupted}장 있습니다.`, {
+      action: { label: '이어서 하기', run: () => actions.retryMany(state.results.filter((r) => r.errorCode === 'interrupted' && r.status === 'failed').map((r) => r.id)) },
+    });
+  }
+  const waiting = waitingBatches().length;
+  if (waiting) {
+    toast(`결과를 기다리는 Gemini 배치가 ${waiting}장 있습니다. Gemini 키를 넣으면 결과를 받아옵니다.`, {
+      action: { label: '키 넣고 확인', run: () => actions.checkBatches() },
+    });
+    scheduleBatchPoll(3_000);
+  }
 }
 
 window.addEventListener('beforeunload', (e) => {
-  if (state.results.some((r) => r.status === 'running' || r.status === 'queued')) {
+  // 서버에서 처리 중인 Gemini 배치는 닫아도 나중에 받아올 수 있으므로 묻지 않습니다.
+  if (state.results.some((r) => r.status === 'queued' || (r.status === 'running' && !(r.engine === 'gemini-batch' && r.batchName)))) {
     e.preventDefault();
     e.returnValue = '';
   }
 });
 
-keys.onKeysChange(header);
+keys.onKeysChange(() => { header(); scheduleBatchPoll(3_000); });
 
-// 단축키: Ctrl+Enter 생성
+// 단축키: Ctrl+Enter 생성(일괄 생성 화면에서는 시작)
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && state.view === 'work' && !document.querySelector('dialog[open]')) {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && (state.view === 'work' || state.view === 'batch') && !document.querySelector('dialog[open]')) {
     e.preventDefault();
     actions.generate();
   }
 });
 
 renderAll();
-restoreSession().then(() => { results.render(); inspector(); toolbar(); });
+restoreSession().then(() => { results.render(); inspector(); toolbar(); prompt.syncQueue(); });
 if (!catalogFresh(state.catalog)) actions.refreshCatalog({ silent: true });

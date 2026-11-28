@@ -36,16 +36,21 @@ svg.icon { flex: none; fill: none; stroke: currentColor; stroke-width: var(--str
   column-gap: var(--area-gap);
   padding: 0 var(--outer-pad) var(--outer-pad-b);
 }
-.app[data-view="settings"], .app[data-view="batch"] { grid-template-areas: "header header header" "page page page"; }
+.app[data-view="settings"] { grid-template-areas: "header header header" "page page page"; }
 .app-header { grid-area: header; min-width: 0; }
 .presets { grid-area: presets; }
 .main { grid-area: main; }
 .inspector { grid-area: inspector; }
 .page { grid-area: page; }
-.app[data-view="work"] .page,
-.app:not([data-view="work"]) .presets,
-.app:not([data-view="work"]) .main,
-.app:not([data-view="work"]) .inspector { display: none; }
+.app:not([data-view="settings"]) .page,
+.app[data-view="settings"] .presets,
+.app[data-view="settings"] .main,
+.app[data-view="settings"] .inspector { display: none; }
+/* 일괄 생성 진행률: 헤더 아래 전체 폭 4px (DESIGN 6.7) */
+.job-progress { position: fixed; left: 0; right: 0; top: var(--header-h); height: 4px; background: var(--line); z-index: 5; pointer-events: none; }
+.job-progress[hidden] { display: none; }
+.job-progress > span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s ease; }
+.job-progress[data-paused="true"] > span { background: var(--muted); }
 
 /* ───────── 헤더 ───────── */
 .app-header { display: flex; align-items: center; gap: 28px; padding: 0 28px; }
@@ -145,7 +150,7 @@ svg.icon { flex: none; fill: none; stroke: currentColor; stroke-width: var(--str
 .preset-meta { font-size: 12px; color: var(--muted); }
 .preset-ratio { display: none; }
 .preset-empty { padding: 12px 8px; color: var(--muted); font-size: 13px; }
-.presets-foot { display: none; }
+.presets-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; flex: none; padding-top: 10px; margin-top: auto; font-size: 12px; }
 
 /* ───────── 가운데 ───────── */
 .main { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 16px; padding: var(--main-pad); }
@@ -433,3 +438,56 @@ dialog::backdrop { background: var(--overlay); }
 @media (prefers-reduced-motion: reduce) {
   .load-ring, .load-dots span, .load-bar > span { animation: none; }
 }
+
+/* ───────── 일괄 생성 (PRD F4, DESIGN 6.7) ───────── */
+.preset-edit { font-size: 12px; margin-left: 4px; }
+.batch-input { font-size: 14px; line-height: 1.55; min-height: 84px; max-height: 24vh; resize: vertical; font-family: inherit; }
+/* 일괄 입력은 칩·확인 문구까지 길어질 수 있어 카드 높이에 상한을 두고 안에서 스크롤합니다(결과 격자 자리 확보). */
+.prompt-card[data-mode="list"], .prompt-card[data-mode="csv"] { max-height: 56vh; overflow-y: auto; }
+#csv-input { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px; }
+.batch-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.batch-help { flex: 1; min-width: 200px; }
+.batch-info { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; font-size: 12.5px; color: var(--muted); }
+.batch-info:empty { display: none; }
+.batch-count b { color: var(--text); }
+.batch-cap[data-ok="false"] { color: var(--danger); font-weight: 600; }
+.batch-warn { flex-basis: 100%; margin: 0; padding-left: 18px; color: var(--danger); }
+.prompt-card[data-mode="queue"] { gap: 10px; }
+.queue-box { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.queue-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.queue-job { width: auto; max-width: 220px; }
+.queue-job-label { font-weight: 600; font-size: 13px; }
+.queue-stats { font-size: 13px; color: var(--muted); }
+.queue-btns { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+.queue-note { margin: 0; font-size: 12px; color: var(--muted); }
+.queue-table-wrap { max-height: 210px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-s); }
+.queue-table-wrap:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.queue-table { font-size: 12.5px; }
+.queue-table thead th { position: sticky; top: 0; background: var(--surface); z-index: 1; }
+.queue-table tr { cursor: pointer; }
+.queue-table tbody tr:hover, .queue-table tr[aria-current="true"] { background: var(--surface-2); }
+.queue-table td { padding: 4px 6px; }
+.queue-table .q-name { max-width: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.queue-table .q-engine { white-space: nowrap; }
+.queue-table .q-status { white-space: nowrap; }
+.q-err { display: block; max-width: 260px; overflow: hidden; text-overflow: ellipsis; font-size: 11.5px; color: var(--danger); white-space: nowrap; }
+.q-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; background: var(--line-strong); vertical-align: middle; }
+tr[data-status="running"] .q-dot { background: var(--accent); }
+tr[data-status="done"] .q-dot { background: var(--free); }
+tr[data-status="failed"] .q-dot { background: var(--danger); }
+.queue-table .q-cost { white-space: nowrap; text-align: right; }
+.queue-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 18px 4px; font-size: 13px; color: var(--muted); }
+.queue-empty b { color: var(--text); }
+
+/* 프리셋 대화상자·설정 */
+.preset-dlg { width: min(620px, calc(100vw - 32px)); }
+.preset-template { min-height: 92px; resize: vertical; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12.5px; line-height: 1.5; padding: 8px 10px; height: auto; }
+.preset-preview { font-size: 12px; color: var(--muted); line-height: 1.5; padding: 8px 10px; border-radius: var(--radius-s); background: var(--surface-2); }
+.preset-preview b { color: var(--text); }
+.field-hint { font-size: 11.5px; color: var(--muted); }
+.color-pair { display: inline-flex; gap: 6px; }
+.color-pair input { width: 40px; height: 32px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; }
+.dlg-actions .spacer { flex: 1; }
+.table-scroll { max-height: 360px; overflow: auto; }
+.preset-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; }
+.preset-tpl { max-width: 360px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

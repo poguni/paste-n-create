@@ -1,6 +1,8 @@
 // 설정 기본값과 병합 (순수 함수, DOM 없음). 저장은 store.js가 합니다.
 // API 키는 이 객체에 절대 넣지 않습니다(keys.js 메모리 전용).
 
+import { normalizePresetList } from './presets.js';
+
 export const THEMES = Object.freeze(['gallery', 'cute', 'clean']);
 export const DEFAULT_THEME = 'clean';
 export const ASPECTS = Object.freeze(['1:1', '3:4', '4:3', '9:16', '16:9']);
@@ -49,6 +51,7 @@ export function defaultSettings() {
       cloudflare: { workerUrl: '', models: DEFAULT_CLOUDFLARE_MODELS.map((m) => ({ ...m })) },
     },
     budget: { openrouterMonthlyUsd: 3, geminiMonthlyUsd: 3 },
+    presets: null, // null이면 기본 22종. 고치면 전체 목록을 저장
     defaults: { count: 1, aspect: '1:1', concurrency: { openrouter: 2, gemini: 2, cloudflare: 3 } },
   };
 }
@@ -101,6 +104,7 @@ export function normalizeSettings(stored) {
     squareOnly: m.squareOnly === undefined ? /flux-1-schnell/.test(m.id) : Boolean(m.squareOnly),
     enabled: m.enabled !== false,
   }));
+  s.presets = normalizePresetList(s.presets);
   for (const k of ['openrouter', 'gemini', 'cloudflare']) {
     s.defaults.concurrency[k] = clampInt(s.defaults.concurrency[k], 1, 4, k === 'cloudflare' ? 3 : 2);
   }

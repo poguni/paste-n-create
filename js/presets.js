@@ -1,5 +1,5 @@
 // 기본 스타일 프리셋 22종 (PRD 6장). 템플릿은 영어, 화면에는 한국어 이름·요약을 보여 줍니다.
-// swatch: 견본 색 두 개(A는 그라데이션, B는 앞 색, C는 뒤 색 점). 프리셋 관리(추가·수정·삭제)는 M3에서 추가합니다.
+// swatch: 견본 색 두 개(A는 그라데이션, B는 앞 색, C는 뒤 색 점). 사용자가 고친 목록은 settings.presets에 저장합니다(PRD F5).
 
 const WHITE_BG = 'plain solid white background';
 
@@ -60,6 +60,50 @@ export function composePrompt(preset, subject) {
   return preset.template.includes('{subject}') ? preset.template.replaceAll('{subject}', s) : `${preset.template} ${s}`;
 }
 
-export function findPreset(id) {
-  return DEFAULT_PRESETS.find((p) => p.id === id) || DEFAULT_PRESETS[0];
+const ASPECT_SET = new Set(['1:1', '3:4', '4:3', '9:16', '16:9']);
+const REMOVE_BG = new Set(['yes', 'optional', 'no']);
+const COLOR = /^#[0-9a-f]{6}$/i;
+export const USER_SWATCH = Object.freeze(['#D5D8DE', '#8A909C']);
+
+export function findPreset(id, list = DEFAULT_PRESETS) {
+  return list.find((p) => p.id === id) || list[0] || DEFAULT_PRESETS[0];
+}
+
+/** 저장된 프리셋 하나를 바로잡습니다. 맞지 않으면 null */
+export function normalizePreset(p) {
+  if (!p || typeof p !== 'object') return null;
+  const id = String(p.id || '').trim();
+  const name = String(p.name || '').trim();
+  const template = String(p.template || '').trim();
+  if (!id || !name || !template) return null;
+  const sw = Array.isArray(p.swatch) && p.swatch.length === 2 && p.swatch.every((c) => COLOR.test(c)) ? [...p.swatch] : [...USER_SWATCH];
+  return {
+    id: id.slice(0, 60),
+    name: name.slice(0, 40),
+    summary: String(p.summary || '').trim().slice(0, 80),
+    aspect: ASPECT_SET.has(p.aspect) ? p.aspect : '1:1',
+    removeBg: REMOVE_BG.has(p.removeBg) ? p.removeBg : 'no',
+    swatch: sw,
+    template: template.slice(0, 2000),
+  };
+}
+
+/** 저장된 목록을 바로잡습니다. 비었거나 맞지 않으면 null(기본 22종 사용) */
+export function normalizePresetList(list) {
+  if (!Array.isArray(list)) return null;
+  const seen = new Set();
+  const out = [];
+  for (const raw of list) {
+    const p = normalizePreset(raw);
+    if (!p || seen.has(p.id)) continue;
+    seen.add(p.id);
+    out.push(p);
+  }
+  return out.length ? out : null;
+}
+
+/** 겹치지 않는 새 프리셋 ID */
+export function newPresetId(list) {
+  const ids = new Set(list.map((p) => p.id));
+  for (let i = 1; ; i++) if (!ids.has(`user-${i}`)) return `user-${i}`;
 }

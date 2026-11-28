@@ -1,4 +1,4 @@
-// 설정 화면과 일괄 생성 화면(M3 예정 안내)
+// 설정 화면 (일괄 생성은 작업 화면과 같은 3단 구조라 prompt.js·queue.js가 그립니다)
 
 import { h, icon, replace } from '../dom.js';
 import { THEMES, SLOTS, ASPECTS, DEFAULT_OPENROUTER_MODELS, DEFAULT_GEMINI_MODELS, DEFAULT_CLOUDFLARE_MODELS, normalizeWorkerUrl } from '../settings.js';
@@ -156,16 +156,32 @@ function cloudflareSection(ctx, upd) {
 }
 
 export function renderPage(el, ctx) {
-  if (ctx.state.view === 'batch') return renderBatch(el, ctx);
   return renderSettings(el, ctx);
 }
 
-function renderBatch(el, ctx) {
-  replace(el, h('div', { class: 'page-inner' },
-    h('div', { class: 'section stub' },
-      h('h1', { class: 'page-title' }, '일괄 생성'),
-      h('p', { class: 'section-desc' }, '목록·CSV로 수십 장을 한 번에 만드는 화면은 다음 단계(M3)에서 제공합니다. 지금은 작업 화면에서 엔진별 장 수를 정해 여러 장을 만들 수 있습니다.'),
-      h('button', { type: 'button', class: 'btn', onclick: () => ctx.actions.navigate('work') }, '작업 화면으로'))));
+function presetSection(ctx) {
+  const { state, actions } = ctx;
+  const list = state.presets;
+  const rows = list.map((p, i) => h('tr', null,
+    h('td', null, h('span', { class: 'preset-dot', style: `background:${p.swatch[1]}`, 'aria-hidden': 'true' })),
+    h('td', null, h('b', null, p.name), p.summary ? h('div', { class: 'muted', style: 'font-size:12px' }, p.summary) : null),
+    h('td', { class: 'num' }, p.aspect),
+    h('td', { class: 'muted preset-tpl', title: p.template }, p.template),
+    h('td', null, h('div', { class: 'row-actions' },
+      h('button', { type: 'button', class: 'icon-btn', 'aria-label': `${p.name} 편집`, onclick: () => actions.editPreset(p.id) }, icon('edit', 16)),
+      h('button', { type: 'button', class: 'icon-btn', 'aria-label': `${p.name} 복제`, onclick: () => actions.duplicatePreset(p.id) }, icon('copy', 16)),
+      h('button', { type: 'button', class: 'icon-btn', 'aria-label': `${p.name} 위로`, disabled: i === 0, onclick: () => actions.movePreset(p.id, -1) }, icon('up', 16)),
+      h('button', { type: 'button', class: 'icon-btn', 'aria-label': `${p.name} 아래로`, disabled: i === list.length - 1, onclick: () => actions.movePreset(p.id, 1) }, icon('down', 16)),
+      h('button', { type: 'button', class: 'icon-btn btn-danger', 'aria-label': `${p.name} 삭제`, disabled: list.length <= 1, onclick: () => actions.deletePreset(p.id) }, icon('trash', 16))))));
+  return h('section', { class: 'section', 'aria-labelledby': 'set-presets' },
+    h('div', { class: 'section-head' }, h('h2', { class: 'section-title', id: 'set-presets' }, `프리셋 · ${list.length}개`),
+      h('span', { class: 'section-desc' }, '프리셋은 영어 템플릿({subject} 자리에 대상)과 권장 비율·배경 제거 기본값의 묶음입니다. 고치면 이 브라우저에 저장합니다.')),
+    h('div', { class: 'table-scroll' }, h('table', { class: 'table' },
+      h('thead', null, h('tr', null, ['', '이름', '비율', '템플릿', ''].map((t) => h('th', null, t)))),
+      h('tbody', null, rows))),
+    h('div', { class: 'insp-row' },
+      h('button', { type: 'button', class: 'btn btn-sm', onclick: () => actions.editPreset() }, icon('plus', 14), '새 프리셋'),
+      h('button', { type: 'button', class: 'btn btn-sm', disabled: !state.settings.presets, onclick: () => actions.resetPresets() }, '기본값으로 되돌리기')));
 }
 
 function renderSettings(el, ctx) {
@@ -300,6 +316,6 @@ function renderSettings(el, ctx) {
 
   replace(el, h('div', { class: 'page-inner' },
     h('h1', { class: 'page-title' }, '설정'),
-    themeSection, keySection, modelSection, freeSection, geminiSection(ctx, upd), cloudflareSection(ctx, upd), budgetSection, defaultsSection, sessionSection,
-    h('p', { class: 'section-desc' }, 'Gemini 배치 모드와 프리셋 관리는 M3, 이름 규칙은 M4, 설정 백업은 이후 단계에서 추가됩니다.')));
+    themeSection, keySection, modelSection, freeSection, geminiSection(ctx, upd), cloudflareSection(ctx, upd), presetSection(ctx), budgetSection, defaultsSection, sessionSection,
+    h('p', { class: 'section-desc' }, '이름 규칙은 M4, 설정 백업은 이후 단계에서 추가됩니다.')));
 }

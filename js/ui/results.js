@@ -20,15 +20,16 @@ export function mountResults({ toolbarEl, gridEl }, ctx) {
   // 다른 엔진으로 메뉴
   const menu = h('div', { class: 'menu', popover: 'auto' });
   document.body.append(menu);
-  function openEngineMenu(btn, id) {
-    const r = ctx.getResult(id);
-    const opts = ctx.engineOptions().filter((o) => !o.disabled && !(o.engine === r.engine && o.model === r.model));
+  /** ids: 다시 만들 결과들(한 장이면 그 엔진은 목록에서 뺍니다) */
+  function openEngineMenu(btn, ids) {
+    const one = ids.length === 1 ? ctx.getResult(ids[0]) : null;
+    const opts = ctx.engineOptions().filter((o) => !o.disabled && !(one && o.engine === one.engine && o.model === one.model));
     replace(menu,
-      h('div', { class: 'menu-title' }, '같은 프롬프트로 다른 엔진에서 만들기'),
+      h('div', { class: 'menu-title' }, one ? '같은 프롬프트로 다른 엔진에서 만들기' : `★ ${ids.length}장을 같은 프롬프트로 다시 만들기`),
       opts.length ? opts.map((o) => h('button', {
-        type: 'button', class: 'menu-item',
-        onclick: () => { menu.hidePopover(); actions.regenerateWith(id, o.key); },
-      }, o.label, h('span', { class: `badge ${o.free ? 'badge-free' : 'badge-paid'}` }, o.free ? '무료' : `$${fmtUsd(o.unitCostUsd)}`)))
+        type: 'button', class: 'menu-item', title: o.hint || '',
+        onclick: () => { menu.hidePopover(); actions.regenerateMany(ids, o.key); },
+      }, o.label, h('span', { class: `badge ${o.free ? 'badge-free' : 'badge-paid'}` }, o.free ? '무료' : `$${fmtUsd(o.unitCostUsd * ids.length)}`)))
         : h('div', { class: 'menu-title' }, '고를 수 있는 다른 엔진이 없습니다. 설정에서 모델을 켜 주세요.'));
     menu.showPopover();
     const rect = btn.getBoundingClientRect();
@@ -70,15 +71,17 @@ export function mountResults({ toolbarEl, gridEl }, ctx) {
       else pushRows(perCol(list), 2);
       return { matrix, cols, items };
     }
-    const groups = [];
+    const byPrompt = new Map();
     for (const r of list) {
-      let g = groups.find((x) => x.prompt === r.finalPrompt);
-      if (!g) groups.push((g = { prompt: r.finalPrompt, rs: [] }));
-      g.rs.push(r);
+      if (!byPrompt.has(r.finalPrompt)) byPrompt.set(r.finalPrompt, { prompt: r.finalPrompt, rs: [] });
+      byPrompt.get(r.finalPrompt).rs.push(r);
     }
+    const groups = [...byPrompt.values()];
+    // 엔진이 하나이고 프롬프트마다 1장이면 묶음 제목 없이 이어서 보여 줍니다(일괄 초안 80장 등).
+    const labels = matrix || groups.some((g) => g.rs.length > 1);
     let row = 2;
     for (const g of groups) {
-      items.push({ type: 'group', g, row: matrix ? row : 0 });
+      if (labels) items.push({ type: 'group', g, row: matrix ? row : 0 });
       if (!matrix) { for (const r of g.rs) items.push({ type: 'card', r }); continue; }
       row += 1 + pushRows(perCol(g.rs), row + 1);
     }
@@ -141,7 +144,7 @@ export function mountResults({ toolbarEl, gridEl }, ctx) {
         h('span', { class: 'fail-msg', title: r.error }, r.error),
         h('span', { class: 'fail-actions' },
           h('button', { type: 'button', class: 'btn', 'data-fk': 'retry', onclick: (e) => { e.stopPropagation(); actions.retry(r.id); } }, '다시 시도'),
-          h('button', { type: 'button', class: 'btn', 'data-fk': 'other', onclick: (e) => { e.stopPropagation(); openEngineMenu(e.currentTarget, r.id); } }, '다른 엔진으로')));
+          h('button', { type: 'button', class: 'btn', 'data-fk': 'other', onclick: (e) => { e.stopPropagation(); openEngineMenu(e.currentTarget, [r.id]); } }, '다른 엔진으로')));
     } else {
       body = h('div', { class: 'card-state' },
         h('span', { class: 'load-ring', 'aria-hidden': 'true' }),
@@ -166,6 +169,7 @@ export function mountResults({ toolbarEl, gridEl }, ctx) {
       onclick: () => actions.select(r.id),
       ondblclick: () => actions.zoom(r.id),
       onfocus: () => { focusId = r.id; },
+      title: r.name ? `${r.name} · ${r.prompt}` : r.prompt,
     },
     h('div', { class: 'card-media' },
       body,
@@ -326,6 +330,10 @@ export function mountResults({ toolbarEl, gridEl }, ctx) {
         h('div', { class: 'bg-switch', role: 'group', 'aria-label': '배경 색' }, bgBtn('checker', '체커보드 배경'), bgBtn('white', '흰 배경'), bgBtn('black', '검은 배경')),
         h('button', { type: 'button', class: 'btn btn-sm star-filter', 'aria-pressed': String(state.starredOnly), onclick: () => actions.toggleStarredOnly() }, `★만 보기${starred ? ` ${starred}` : ''}`),
         starred >= 2 ? h('button', { type: 'button', class: 'btn btn-sm', onclick: () => actions.compareStarred() }, '★ 나란히 보기') : null,
+        starred ? h('button', {
+          type: 'button', class: 'btn btn-sm', 'aria-haspopup': 'true', title: '★ 표시한 결과를 같은 프롬프트·프리셋으로 다른 엔진에서 다시 만듭니다(초안 → 업그레이드).',
+          onclick: (e) => openEngineMenu(e.currentTarget, rs.filter((r) => r.starred).map((r) => r.id)),
+        }, '★ 다른 엔진으로') : null,
         rs.length ? h('button', { type: 'button', class: 'btn btn-sm', onclick: () => actions.clearSession() }, '세션 비우기') : null)));
   }
 
