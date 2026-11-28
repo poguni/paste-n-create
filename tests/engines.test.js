@@ -226,3 +226,15 @@ test('worker: null 본문은 400, FLUX.2 크기는 2048 이하로 자른다', as
   assert.equal(form.get('width'), '2048');
   assert.equal(form.get('height'), '256');
 });
+
+test('cloudflare: 안전 필터(8007·3030·NSFW)는 길이 문제가 아니라 필터로 안내하고 재시도하지 않는다', async () => {
+  const old = toCfError(400, JSON.stringify({ error: '8007: Input prompt contains NSFW content.', code: 'cf-input' }));
+  assert.equal(old.code, 'cf-nsfw');
+  assert.equal(old.retryable, false);
+  assert.match(old.message, /안전 필터/);
+  assert.doesNotMatch(old.message, /2,048자/);
+  const fail = { run: async () => { throw new Error('AiError: Input prompt contains NSFW content (8007)'); } };
+  const res = await worker.fetch(workerReq('POST', { body: { prompt: 'p' } }), env(fail));
+  assert.equal(res.status, 400);
+  assert.equal((await res.json()).code, 'cf-nsfw');
+});

@@ -43,6 +43,10 @@ export function toCfError(status, bodyText = '') {
   }
   if (code === 'origin' || status === 403) return new EngineError('Worker가 이 앱 주소를 허용하지 않습니다. Worker 변수 ALLOWED_ORIGINS에 이 앱 주소를 넣어 주세요.', { status, code: 'cf-setup' });
   if (code === 'cf-model' || status === 404) return new EngineError(`Cloudflare에서 이 모델을 찾을 수 없습니다. 설정에서 모델 ID를 확인해 주세요.${short}`, { status, code: 'cf-model' });
+  // 안전 필터: 예전 Worker 코드(cf-input으로 보냄)여도 원문으로 알아봅니다.
+  if (code === 'cf-nsfw' || /\b(8007|3030)\b|nsfw/i.test(detail)) {
+    return new EngineError(`Cloudflare 안전 필터가 이 프롬프트를 부적절한 내용으로 판단해 막았습니다. 이 필터는 평범한 단어도 잘못 막는 일이 있습니다. 표현을 조금 바꾸거나(예: 대상을 영어로 자세히 묘사) 다른 엔진으로 만들어 주세요.${short}`, { status, code: 'cf-nsfw' });
+  }
   if (status === 400) return new EngineError(`요청이 이 모델과 맞지 않습니다. 프롬프트는 2,048자까지입니다.${short}`, { status, code: 'cf-input' });
   if (status >= 500) return new EngineError('Cloudflare에서 생성에 실패했습니다. 잠시 후 다시 시도합니다.', { status, retryable: true, code: code || 'cf-error' });
   return new EngineError(`알 수 없는 오류(HTTP ${status})가 났습니다.${short}`, { status });

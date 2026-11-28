@@ -40,6 +40,7 @@ function mapAiError(e) {
   const msg = String(e?.message || e || '').slice(0, 300);
   if (/3036|daily free allocation|neurons/i.test(msg)) return { status: 429, code: 'cf-quota', error: msg };
   if (/5035|workers paid|paid plan/i.test(msg)) return { status: 403, code: 'cf-paid-only', error: msg };
+  if (/\b(8007|3030)\b|nsfw/i.test(msg)) return { status: 400, code: 'cf-nsfw', error: msg };
   if (/3040|capacity|overloaded/i.test(msg)) return { status: 503, code: 'cf-busy', error: msg };
   if (/5007|no such model|not found/i.test(msg)) return { status: 404, code: 'cf-model', error: msg };
   if (/input|invalid|schema|validation/i.test(msg)) return { status: 400, code: 'cf-input', error: msg };
