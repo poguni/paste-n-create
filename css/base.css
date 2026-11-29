@@ -326,7 +326,12 @@ svg.icon { flex: none; fill: none; stroke: currentColor; stroke-width: var(--str
 .insp-info dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .insp-prompt { font-size: 12.5px; line-height: 1.5; color: var(--muted); max-height: 9em; overflow-y: auto; padding: 8px 10px; border-radius: var(--radius-s); background: var(--input-bg); border: 1px solid var(--line); }
 .insp-divider { height: 1px; background: var(--line-soft); flex: none; }
-.insp-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.insp-row { display: flex; gap: 6px; flex-wrap: wrap; }
+/* 프롬프트 복사·확대·기준 이미지로: 좁은 패널에서도 한 줄에 들어가게 조금 촘촘하게 */
+.insp-row .btn-sm { padding: 0 10px; gap: 4px; font-size: 12px; }
+/* 미리보기 이미지를 누르면 크게 보기 */
+.insp-zoom { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; border-radius: inherit; }
+.insp-zoom:hover img { opacity: 0.9; }
 .insp-note { font-size: 12px; color: var(--muted); line-height: 1.5; }
 .insp-foot { flex: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 14px 22px 20px; }
 .insp-foot .wide { grid-column: span 2; }

@@ -43,7 +43,9 @@ function infoTab(r, ctx, starred) {
     h('h2', { class: 'panel-title' }, copy('inspector')),
     h('span', { class: 'panel-count' }, `★ ${starred}장`));
   const preview = h('div', { class: 'insp-preview' },
-    done ? h('img', { src: ctx.urlFor(r), alt: `${r.modelLabel} 결과 미리보기`, draggable: 'false' }) : r.status === 'failed' ? h('span', { class: 'insp-error', role: 'alert' }, r.error)
+    // 미리보기를 누르면 [확대]와 같이 화면 전체로 크게 봅니다.
+    done ? h('button', { type: 'button', class: 'insp-zoom', 'aria-label': '이미지 크게 보기', title: '눌러서 크게 보기', onclick: () => actions.zoom(r.id) },
+      h('img', { src: ctx.urlFor(r), alt: `${r.modelLabel} 결과 미리보기`, draggable: 'false' })) : r.status === 'failed' ? h('span', { class: 'insp-error', role: 'alert' }, r.error)
       : r.status === 'waiting' ? h('span', { class: 'muted' }, 'Flow에서 만든 이미지를 내려받아 격자에 끌어다 놓거나, 이미지를 복사해 Ctrl+V로 붙여 넣으세요.')
         : h('span', { class: 'muted' }, '생성이 끝나면 여기에 보입니다.'));
 
