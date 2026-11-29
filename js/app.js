@@ -1041,10 +1041,11 @@ const actions = {
     inspector();
   },
 
-  zoom(id) {
+  /** 확대 보기. url을 주면(후처리 미리보기) 그 이미지를 크게 보여 줍니다. */
+  zoom(id, { url = '' } = {}) {
     const r = getResult(id);
     if (!r || r.status !== 'done') return;
-    openLightbox({ items: [r], urlFor, bg: state.gridBg });
+    openLightbox({ items: [r], urlFor: url ? () => url : urlFor, bg: state.gridBg });
   },
 
   compareStarred() {

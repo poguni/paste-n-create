@@ -118,7 +118,10 @@ function previewEl(r, ctx) {
   }
   const src = prev.busy || !prev.url ? ctx.urlFor(r) : prev.url;
   return [
-    h('div', { class: 'insp-preview', 'data-busy': String(prev.busy) }, h('img', { src, alt: '후처리 결과 미리보기', draggable: 'false' })),
+    // 누르면 후처리 결과(자르기·크기·형식 적용)를 크게 봅니다. 계산 중이면 원래 이미지를 보여 줍니다.
+    h('div', { class: 'insp-preview', 'data-busy': String(prev.busy) },
+      h('button', { type: 'button', class: 'insp-zoom', 'aria-label': '후처리 결과 크게 보기', title: '눌러서 크게 보기', onclick: () => ctx.actions.zoom(r.id, { url: src }) },
+        h('img', { src, alt: '후처리 결과 미리보기', draggable: 'false' }))),
     h('p', { class: 'insp-meta num', 'aria-live': 'polite' }, prev.err ? h('span', { class: 'danger' }, prev.err) : prev.busy ? '결과를 계산하는 중…' : `결과 ${prev.info}`),
   ];
 }
