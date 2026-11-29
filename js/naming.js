@@ -2,6 +2,8 @@
 // 토큰: {project} {preset} {name} {index} {engine} {w} {h} {date}. 예: {project}_{name}_{index} → eco_dragonfly_001.webp
 
 export const DEFAULT_RULE = '{project}_{name}_{index}';
+/** 낱장을 바로 내려받을 때의 짧은 이름(후처리 탭 버튼, 카드 내려받기). 예: PastenCreate_20261129_03.webp */
+export const QUICK_RULE = 'PastenCreate_{date}_{index}';
 export const TOKENS = Object.freeze(['{project}', '{preset}', '{name}', '{index}', '{engine}', '{w}x{h}', '{date}']);
 
 const ILLEGAL = /[\\/:*?"<>|\u0000-\u001f\u007f]+/g;

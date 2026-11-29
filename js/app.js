@@ -30,7 +30,7 @@ import { toast } from './ui/toast.js';
 import { removeBackground, progressText } from './bgremove.js';
 import { normalizeRecipe, extOf, renderCanvas, canvasToBlob } from './imageops.js';
 import { clearPreviewCache } from './ui/inspector.js';
-import { renderName } from './naming.js';
+import { renderName, QUICK_RULE } from './naming.js';
 import {
   buildExportFiles, zipBlob, downloadBlob, canPickFolder, savedFolder, pickFolder, forgetFolder, ensureWritable, existingNames, writeFiles, makeFaviconFiles,
   hasPermission, ensurePermission,
@@ -1059,7 +1059,8 @@ const actions = {
     if (!r || r.status !== 'done') return;
     try {
       const blob = await blobOf(r, { original });
-      const ex = state.settings.export;
+      // 카드 내려받기(버튼·D 키)는 짧은 이름(PastenCreate_날짜_번호), [원본 내려받기]는 내보내기 탭의 이름 규칙을 씁니다.
+      const ex = original ? state.settings.export : { ...state.settings.export, rule: QUICK_RULE, slug: false, digits: 2 };
       const p = presetOf(r);
       const idx = exportIndex(r);
       const base = renderName(ex.rule, {

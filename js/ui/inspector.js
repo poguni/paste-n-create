@@ -5,12 +5,10 @@ import { copy } from '../theme.js';
 import { fmtUsd, isFreeEngine } from '../cost.js';
 import { BG_QUALITY } from '../bgremove.js';
 import { CROP_RATIOS, SIZE_PRESETS, FORMATS, cropRect, outSize, exportImage } from '../imageops.js';
-import { TOKENS, renderName } from '../naming.js';
+import { TOKENS, renderName, QUICK_RULE } from '../naming.js';
 import { faviconPreviews } from '../export.js';
 
 const TABS = [['info', '정보'], ['post', '후처리'], ['export', '내보내기']];
-/** 후처리 탭에서 낱장을 내려받을 때의 이름: 프롬프트가 길어도 짧게(예: PastenCreate_20261129_03.webp) */
-const QUICK_RULE = 'PastenCreate_{date}_{index}';
 const FITS = [['contain', '여백 넣어 맞추기'], ['cover', '잘라서 채우기'], ['stretch', '늘리기']];
 
 export function renderInspector(el, ctx) {
