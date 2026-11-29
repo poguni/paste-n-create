@@ -30,6 +30,11 @@ export function mountPrompt(el, ctx) {
     placeholder: '무엇을 그릴까요? 예: 웃는 물방울 캐릭터, 파란색 계열, 둥근 형태',
     oninput: (e) => actions.setPrompt(e.target.value),
   });
+  // 긴 프롬프트를 한 번에 비웁니다(최종 프롬프트를 직접 고친 내용도 함께 풀림).
+  const clearBtn = h('button', {
+    type: 'button', class: 'link-btn prompt-clear', title: '입력한 프롬프트를 모두 지웁니다.',
+    onclick: () => { input.value = ''; actions.setPrompt(''); input.focus(); },
+  }, '프롬프트 삭제');
   const finalText = h('textarea', { 'aria-label': '최종 프롬프트(직접 고칠 수 있음)', oninput: (e) => actions.setFinalOverride(e.target.value) });
   const finalNote = h('span');
   const finalReset = h('button', { type: 'button', class: 'link-btn', onclick: () => actions.resetFinal() }, '프리셋대로 되돌리기');
@@ -261,7 +266,7 @@ export function mountPrompt(el, ctx) {
     }
     el.dataset.mode = 'single';
     replace(el,
-      h('div', { class: 'prompt-top' }, tabsEl(), summaryEl, refBox, finalToggle),
+      h('div', { class: 'prompt-top' }, tabsEl(), summaryEl, refBox, clearBtn, finalToggle),
       h('label', { class: 'prompt-body' }, h('span', { class: 'sr-only' }, '프롬프트'), input),
       finalBox,
       engineRow);

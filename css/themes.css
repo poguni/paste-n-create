@@ -65,7 +65,7 @@
 [data-theme="cute"] .toolbar .seg > button:not([aria-pressed="true"]) { background: var(--surface); }
 [data-theme="cute"] .preset-summary { padding: 5px 12px; border-radius: 999px; background: var(--pill-yellow); color: var(--text); font-size: 12.5px; font-weight: 800; }
 [data-theme="cute"] .preset-summary b { color: inherit; font-weight: 800; }
-[data-theme="cute"] .final-toggle { font-weight: 700; }
+[data-theme="cute"] .final-toggle, [data-theme="cute"] .prompt-clear { font-weight: 700; }
 [data-theme="cute"] .prompt-input { border-radius: 16px; border: 2px dashed var(--dash); background: #FFFBF7; padding: 12px 16px; font-size: 18px; font-weight: 700; }
 [data-theme="cute"] .chip { height: 38px; padding: 0 3px 0 6px; gap: 4px; border: 2px solid var(--chip-paid-line); background: var(--chip-paid-bg); }
 [data-theme="cute"] .chip[data-free] { border-color: var(--chip-free-line); background: var(--chip-free-bg); }
@@ -195,7 +195,7 @@
 [data-theme="clean"] .prompt-top .seg > button[aria-selected="true"] { background: none; color: var(--text); font-weight: 700; border-bottom-color: var(--text); }
 [data-theme="clean"] .preset-summary { font-size: 12px; }
 [data-theme="clean"] .preset-summary b { color: var(--muted); font-weight: 400; }
-[data-theme="clean"] .final-toggle { font-size: 12px; }
+[data-theme="clean"] .final-toggle, [data-theme="clean"] .prompt-clear { font-size: 12px; }
 [data-theme="clean"] .prompt-body { padding: 14px 16px 6px; }
 [data-theme="clean"] .prompt-input { font-size: 18px; font-weight: 500; }
 [data-theme="clean"] .final-box { padding: 0 16px 6px; }

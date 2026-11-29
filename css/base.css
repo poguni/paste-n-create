@@ -162,6 +162,8 @@ svg.icon { flex: none; fill: none; stroke: currentColor; stroke-width: var(--str
 .preset-summary { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .preset-summary b { color: var(--accent); font-weight: 600; }
 .final-toggle { margin-left: auto; white-space: nowrap; }
+.prompt-clear { margin-left: auto; white-space: nowrap; color: var(--muted); }
+.prompt-clear + .final-toggle { margin-left: 0; }
 .prompt-input {
   width: 100%; resize: none; border: 0; background: none; color: var(--text);
   font-size: 19px; line-height: 1.5; outline: none; padding: 0;
