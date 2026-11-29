@@ -196,6 +196,7 @@ svg.icon { flex: none; fill: none; stroke: currentColor; stroke-width: var(--str
 .aspect-btn { height: 32px; padding: 0 10px; border-radius: var(--radius-s); border: 1px solid var(--line-strong); background: none; color: var(--muted); font-size: 12px; }
 .aspect-btn[aria-pressed="true"] { border-color: var(--accent); color: var(--text); }
 .aspect-field { display: none; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.gen-line { display: contents; }
 .gen-area { margin-left: auto; display: flex; align-items: center; gap: 12px; }
 .estimate { font-size: 12px; color: var(--muted); text-align: right; line-height: 1.4; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .estimate b { color: var(--text); }

@@ -67,20 +67,23 @@
 [data-theme="cute"] .preset-summary b { color: inherit; font-weight: 800; }
 [data-theme="cute"] .final-toggle { font-weight: 700; }
 [data-theme="cute"] .prompt-input { border-radius: 16px; border: 2px dashed var(--dash); background: #FFFBF7; padding: 12px 16px; font-size: 18px; font-weight: 700; }
-[data-theme="cute"] .chip { height: 38px; padding: 0 4px 0 8px; gap: 6px; border: 2px solid var(--chip-paid-line); background: var(--chip-paid-bg); }
+[data-theme="cute"] .chip { height: 38px; padding: 0 3px 0 6px; gap: 4px; border: 2px solid var(--chip-paid-line); background: var(--chip-paid-bg); }
 [data-theme="cute"] .chip[data-free] { border-color: var(--chip-free-line); background: var(--chip-free-bg); }
 [data-theme="cute"] .chip:not([data-selected]) { border-color: var(--line-soft); background: var(--surface); }
 [data-theme="cute"] .chip[data-selected] { background: var(--chip-paid-bg); }
 [data-theme="cute"] .chip[data-selected][data-free] { background: var(--chip-free-bg); }
 [data-theme="cute"] .chip-dot { display: none; }
-[data-theme="cute"] .chip .badge { order: -1; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: var(--pill-pink); color: var(--text); }
+[data-theme="cute"] .chip .badge { order: -1; font-weight: 800; padding: 2px 6px; border-radius: 999px; background: var(--pill-pink); color: var(--text); }
 [data-theme="cute"] .chip[data-free] .badge { background: var(--chip-free-badge); }
 [data-theme="cute"] .chip[data-disabled] .badge { background: var(--surface-2); }
 [data-theme="cute"] .chip-main { font-weight: 800; }
 [data-theme="cute"] .chip-count { display: none; }
 [data-theme="cute"] .chip-stepper { display: inline-flex; background: var(--surface); border-radius: 999px; padding: 2px; }
+/* 비율 버튼과 [Flow로 보내기]·[생성하기]를 한 묶음으로 둡니다. 마지막 칩 옆에 자리가 있으면 그 줄에, 없으면 다음 줄에 함께 놓여
+   생성 버튼만 따로 한 줄을 차지하지 않습니다(갤러리형처럼). 칩 안 간격을 조금 줄여 한 줄에 칩이 더 들어가게 합니다. */
 [data-theme="cute"] .vdiv { display: none; }
-[data-theme="cute"] .engine-row { row-gap: 10px; }
+[data-theme="cute"] .gen-line { display: flex; align-items: center; gap: 8px; flex: 1 0 auto; }
+[data-theme="cute"] .engine-row { row-gap: 10px; column-gap: 6px; }
 [data-theme="cute"] .aspect-btn { height: 34px; border: 0; border-radius: 999px; background: var(--surface-2); color: var(--text); font-size: 12.5px; font-weight: 800; }
 [data-theme="cute"] .aspect-btn[aria-pressed="true"] { background: var(--pill-yellow); }
 [data-theme="cute"] .estimate { font-size: 12.5px; font-weight: 700; }

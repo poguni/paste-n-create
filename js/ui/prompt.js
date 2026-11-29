@@ -203,11 +203,13 @@ export function mountPrompt(el, ctx) {
     keepFocus(engineRow, () => replace(engineRow,
       opts.map(chip),
       h('span', { class: 'vdiv', 'aria-hidden': 'true' }),
-      aspectBtns, aspectSelect,
-      // 투명 배경을 직접 만들 수 있는 모델(GPT Image 등)을 골랐을 때만 보입니다(PRD F7 보조 방식).
-      ctx.transparentSupported() ? h('label', { class: 'check transparent-check', title: '고른 모델 중 투명 배경을 지원하는 모델에만 적용됩니다.' },
-        h('input', { type: 'checkbox', 'data-fk': 'transparent', checked: state.transparent, onchange: (e) => actions.setTransparent(e.target.checked) }), '투명 배경') : null,
-      h('div', { class: 'gen-area' }, estimateEl, state.view === 'batch' ? null : flowBtn, h('div', { class: 'gen-wrap' }, genReason, genBtn))));
+      // 비율·생성 묶음: 귀엽고 밝은 테마에서는 줄이 바뀌어도 한 줄로 같이 움직입니다(다른 테마는 display: contents).
+      h('div', { class: 'gen-line' },
+        aspectBtns, aspectSelect,
+        // 투명 배경을 직접 만들 수 있는 모델(GPT Image 등)을 골랐을 때만 보입니다(PRD F7 보조 방식).
+        ctx.transparentSupported() ? h('label', { class: 'check transparent-check', title: '고른 모델 중 투명 배경을 지원하는 모델에만 적용됩니다.' },
+          h('input', { type: 'checkbox', 'data-fk': 'transparent', checked: state.transparent, onchange: (e) => actions.setTransparent(e.target.checked) }), '투명 배경') : null,
+        h('div', { class: 'gen-area' }, estimateEl, state.view === 'batch' ? null : flowBtn, h('div', { class: 'gen-wrap' }, genReason, genBtn)))));
     syncFinal();
     syncGenerate();
   }
