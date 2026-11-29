@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>이미지 작업실 (Paste n Create) 개발 보고서 (v1)</title>
+<style>
+  /* 말랑(cute) 테마 — Reading Diary 앱의 디자인 토큰에서 가져옴. 모든 개발 보고서가 같은 모양을 쓴다. */
+  :root {
+    --sidebar-w: 268px;
+    --bg: #FFF3EA; --surface: #FFFFFF; --surface-2: #FFF0F3;
+    --ink: #45303C; --ink-2: #86606F; --line: #F6D9E1;
+    --primary: #CF3D67; --primary-text: #C0365E; --focus: #C0365E;
+    --radius: 24px; --radius-sm: 16px;
+    --shadow: 0 4px 0 #F6DCCF;
+    --side-active-bg: #FFE3EA; --side-active-ink: #B8325A;
+    --brand-bg: #FFD3DE; --brand-ink: #B8325A;
+    --quote-bg: #E6F8F0; --quote-line: #BFEBD8; --quote-ink: #23453A;
+    --timer-bg: #FFE7A6; --timer-line: #F5D27A;
+    --font-display: "Gowun Dodum", "Pretendard Variable", "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+    --font-ui: "Pretendard Variable", "Pretendard", -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; font-family: var(--font-ui); font-size: 15px; line-height: 1.7; color: var(--ink);
+    background-color: var(--bg);
+    background-image: radial-gradient(#F6D8C8 1.3px, transparent 1.6px); background-size: 22px 22px;
+    word-break: keep-all; overflow-wrap: anywhere;
+  }
+  .layout { display: flex; min-height: 100vh; }
+
+  /* 왼쪽 패널: 둥근 흰 카드 + 알약 모양 메뉴 */
+  nav.sidebar {
+    position: sticky; top: 16px; align-self: flex-start; width: var(--sidebar-w); flex-shrink: 0;
+    height: calc(100vh - 32px); overflow-y: auto; margin: 16px 0 16px 16px; padding: 22px 14px;
+    background: var(--surface); border: 2px solid #F8DCE4; border-radius: 28px; box-shadow: 0 5px 0 #F6DCCF;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; padding: 0 8px 4px; }
+  .brand-mark { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--brand-bg); color: var(--brand-ink); flex: none; }
+  .brand-mark svg { width: 22px; height: 22px; }
+  nav.sidebar h1 { margin: 0; font-family: var(--font-display); font-weight: 400; font-size: 18px; line-height: 1.25; }
+  nav.sidebar h1 small { display: block; font-family: var(--font-ui); font-size: 11.5px; font-weight: 700; color: var(--ink-2); }
+  nav.sidebar .meta { margin: 10px 8px 14px; padding: 6px 12px; border-radius: 999px; background: var(--timer-bg); font-size: 12px; font-weight: 700; color: #6A4A12; display: inline-block; transform: rotate(-1.5deg); }
+  nav.sidebar .links { display: flex; flex-direction: column; gap: 2px; }
+  nav.sidebar a {
+    display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 7px 12px; border-radius: 999px;
+    font-size: 13.5px; font-weight: 600; color: var(--ink); text-decoration: none;
+  }
+  nav.sidebar a .num { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--surface-2); color: var(--ink-2); font-size: 11.5px; font-weight: 800; flex: none; }
+  nav.sidebar a:hover { background: var(--surface-2); }
+  nav.sidebar a.active { background: var(--side-active-bg); color: var(--side-active-ink); }
+  nav.sidebar a.active .num { background: var(--primary); color: #fff; }
+  a:focus-visible, button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .nav-toggle { display: none; }
+
+  /* 본문 */
+  main { flex: 1; min-width: 0; padding: 32px 40px 80px; max-width: 980px; }
+  .hero { position: relative; margin: 8px 0 32px; padding: 30px 32px 26px; background: var(--surface); border: 2px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+  .hero::before { content: ""; position: absolute; top: -12px; left: 50%; width: 120px; height: 26px; margin-left: -60px; background: rgba(255,190,210,.75); transform: rotate(-4deg); border-radius: 3px; }
+  .hero h1 { margin: 0 0 12px; font-family: var(--font-display); font-weight: 400; font-size: 30px; line-height: 1.3; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { padding: 4px 12px; border-radius: 999px; background: var(--quote-bg); border: 1.5px solid var(--quote-line); color: var(--quote-ink); font-size: 13px; font-weight: 700; }
+
+  main section.card { margin-bottom: 28px; padding: 26px 30px 22px; background: var(--surface); border: 2px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); scroll-margin-top: 24px; }
+  main h2 { margin: 0 0 14px; padding-bottom: 10px; font-family: var(--font-display); font-weight: 400; font-size: 23px; border-bottom: 2px dashed var(--line); }
+  main h3 { margin: 22px 0 8px; font-size: 16.5px; color: var(--primary-text); }
+  main p { margin: 10px 0; }
+  main ul, main ol { margin: 8px 0 12px; padding-left: 22px; }
+  main li { margin: 4px 0; }
+  main li::marker { color: var(--primary); }
+  main strong { color: var(--primary-text); }
+  .table-wrap { overflow-x: auto; margin: 12px 0; border: 2px solid var(--line); border-radius: var(--radius-sm); }
+  main table { border-collapse: collapse; width: 100%; }
+  main th, main td { padding: 9px 12px; font-size: 14px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+  main th { background: var(--surface-2); font-weight: 700; white-space: nowrap; }
+  main tr:last-child td { border-bottom: 0; }
+  main td + td, main th + th { border-left: 1px solid var(--line); }
+  main code { background: var(--quote-bg); color: var(--quote-ink); padding: 1px 6px; border-radius: 6px; font-size: 0.88em; }
+  main pre { background: #FFF8E1; border: 2px solid var(--timer-line); color: var(--ink); padding: 16px 18px; border-radius: var(--radius-sm); overflow-x: auto; line-height: 1.55; box-shadow: 0 4px 0 #EFC765; }
+  main pre code { background: none; color: inherit; padding: 0; font-size: 13px; }
+  .foot { text-align: center; color: var(--ink-2); font-size: 12.5px; }
+
+  @media (max-width: 860px) {
+    .layout { flex-direction: column; }
+    nav.sidebar { position: sticky; top: 0; z-index: 5; align-self: stretch; width: auto; height: auto; max-height: 100vh; margin: 0; padding: 10px 16px; border-radius: 0 0 24px 24px; border-top: 0; }
+    .brand { padding: 0; }
+    nav.sidebar .meta { display: none; }
+    .nav-toggle { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; min-height: 44px; padding: 0 16px; border: 2px solid var(--line); border-radius: 999px; background: var(--surface-2); color: var(--ink); font: 700 13.5px var(--font-ui); cursor: pointer; }
+    nav.sidebar .links { display: none; margin-top: 10px; }
+    nav.sidebar.open .links { display: flex; }
+    main { padding: 20px 16px 60px; }
+    .hero { padding: 24px 20px 20px; }
+    .hero h1 { font-size: 24px; }
+    main section.card { padding: 20px 18px 16px; scroll-margin-top: 80px; }
+  }
+  @media print {
+    body { background: #fff; }
+    nav.sidebar { display: none; }
+    main { max-width: none; padding: 0; }
+    main section.card, .hero { box-shadow: none; break-inside: avoid-page; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <nav class="sidebar" id="sidebar" aria-label="목차">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+      </span>
+      <h1>이미지 작업실<small>Paste n Create</small></h1>
+      <button type="button" class="nav-toggle" id="navToggle" aria-expanded="false" aria-controls="navLinks">목차</button>
+    </div>
+    <div class="meta">개발 보고서 v1 · 2026-11-29</div>
+    <div class="links" id="navLinks">
+      <a href="#sec-1"><span class="num">1</span>개요</a>
+      <a href="#sec-2"><span class="num">2</span>목표 및 배경</a>
+      <a href="#sec-3"><span class="num">3</span>주요 기능</a>
+      <a href="#sec-4"><span class="num">4</span>기술 스택 및 아키텍처</a>
+      <a href="#sec-5"><span class="num">5</span>개발 과정 (타임라인)</a>
+      <a href="#sec-6"><span class="num">6</span>Cloudflare Worker 연결 과정</a>
+      <a href="#sec-7"><span class="num">7</span>주요 의사결정과 이유</a>
+      <a href="#sec-8"><span class="num">8</span>문제 해결 기록</a>
+      <a href="#sec-9"><span class="num">9</span>보안/성능 고려사항</a>
+      <a href="#sec-10"><span class="num">10</span>테스트 및 검증</a>
+      <a href="#sec-11"><span class="num">11</span>배포</a>
+      <a href="#sec-12"><span class="num">12</span>알려진 한계</a>
+      <a href="#sec-13"><span class="num">13</span>향후 개선 아이디어 / 업데이트 계획</a>
+    </div>
+  </nav>
+  <main id="content">
+    <header class="hero">
+      <h1>이미지 작업실 (Paste n Create) 개발 보고서 (v1)</h1>
+      <div class="chips"><span class="chip">작성일: 2026-11-29</span><span class="chip">버전: v1</span></div>
+    </header>
+    <section id="sec-1" class="card">
+      <h2>1. 개요</h2>
+<div class="table-wrap"><table><thead><tr><th>항목</th><th>내용</th></tr></thead><tbody><tr><td>앱 이름</td><td>이미지 작업실 (Paste n Create)</td></tr><tr><td>한 줄 소개</td><td>프롬프트 하나로 여러 AI가 그린 그림을 나란히 비교하고, 배경 제거·크기 변환·파비콘 만들기·저장까지 한 화면에서 끝내는 이미지 작업대</td></tr><tr><td>대상 사용자</td><td>앱·웹을 직접 만드는 개인 개발자(교사). 앱 아이콘, 스플래시 화면, 도감 그림, 학습 카드 같은 이미지를 자주 만드는 사람</td></tr><tr><td>사용 방식</td><td>브라우저 웹 앱. 설치·로그인 없음. 개인·비상업 사용</td></tr><tr><td>개발 기간</td><td>2026-11-27 ~ 2026-11-29 (3일, 커밋 17개)</td></tr><tr><td>규모</td><td>JS·CSS·Worker 코드 약 8,500줄, 단위 테스트 88개</td></tr></tbody></table></div>
+    </section>
+    <section id="sec-2" class="card">
+      <h2>2. 목표 및 배경</h2>
+<p>앱을 만들 때마다 아이콘·스플래시·도감 그림이 필요했는데, 지금까지는 여러 사이트를 돌아다녀야 했습니다.</p>
+<ul><li>이미지 생성은 서비스마다 사이트가 따로 있어 같은 프롬프트를 여러 번 붙여 넣어야 했습니다.</li><li>배경 제거, 크기 변환, 파비콘 만들기는 또 다른 사이트를 써야 했습니다.</li><li>도감 그림 80장처럼 많은 양을 만들면 일주일 가까이 걸렸고, 유료 서비스 비용도 신경 쓰였습니다.</li></ul>
+<p>그래서 다음 세 가지를 핵심 가치로 정했습니다.</p>
+<ol><li><strong>한 번에 비교</strong>: 프롬프트 하나를 여러 엔진(유료·무료)에 동시에 보내 결과를 나란히 봅니다.</li><li><strong>한 화면에서 끝</strong>: 고른 그림을 배경 제거 → 자르기·크기 변환 → 형식 변환 → 이름 규칙대로 프로젝트 폴더에 저장합니다.</li><li><strong>돈을 거의 쓰지 않기</strong>: 무료 엔진(Cloudflare, Google Flow)을 먼저 쓰고, 유료 엔진은 예상 비용과 월 예산 한도로 막습니다.</li></ol>
+<p>성공 지표(PRD 14장): 앱 아이콘 한 세트 10분 이내, 도감 그림 80장 하루 이내·유료 비용 $1 이하, 예산 초과 결제 0건, 다른 사이트 사용 0회.</p>
+    </section>
+    <section id="sec-3" class="card">
+      <h2>3. 주요 기능</h2>
+<h3>생성</h3>
+<ul><li><strong>엔진 5종</strong><ul><li>OpenRouter 유료: GPT Image 2, Seedream 5.0 Flash, FLUX 3 Klein</li><li>OpenRouter 무료: 가격 0인 모델이 있을 때만 자동으로 표시</li><li>Gemini: 즉시 모드와 배치 모드(반값, 최대 24시간)</li><li>Cloudflare Workers AI: FLUX.1 schnell, FLUX.2 klein 4B(하루 무료 한도 안)</li><li>Google Flow: 앱이 호출하지 않고 프롬프트 복사 → 새 탭 → 결과 가져오기만 함</li></ul></li><li><strong>비교 격자</strong>: 엔진별(열 = 엔진) 또는 프롬프트별(행 = 프롬프트) 보기, ★ 표시, ★ 나란히 보기, 확대 보기</li><li><strong>스타일 프리셋 22종</strong>: 앱 아이콘, 스플래시, 세밀화(도감), 수채화 등. 추가·수정·복제·삭제 가능</li><li><strong>일괄 생성</strong>: 목록(줄마다 하나) 또는 CSV 입력, 대기열(엔진별 동시 처리 수, 일시 정지·재개·취소, 2→4→8초 재시도), Gemini 배치</li><li><strong>다른 엔진으로 다시 생성</strong>: 무료 엔진으로 초안을 만든 뒤 ★ 고른 것만 고품질 엔진으로 다시 만들기</li><li><strong>기준 이미지</strong>: 마음에 드는 그림 한 장을 함께 보내 일괄 생성의 화풍을 맞춤(Gemini, 참조 이미지를 받는 OpenRouter 모델)</li><li><strong>투명 배경 생성</strong>: 지원 모델(GPT Image 등)을 고르면 [투명 배경] 칸이 나타남</li></ul>
+<h3>후처리와 내보내기</h3>
+<ul><li><strong>배경 제거</strong>: 브라우저 안에서 처리(이미지가 밖으로 나가지 않음), 품질 빠름·보통·정밀, 한 장·★·전체 일괄 처리, 원본과 바꿔 보기</li><li><strong>후처리</strong>: 비율 고정 자르기(끌기·화살표 키), 크기(64~1024, 1080×1920 등), 맞춤 방식(여백·채우기·늘리기), 여백 %, 형식(PNG·WebP·JPEG·ICO), 결과 KB 미리보기</li><li><strong>파비콘 세트</strong>: favicon.ico(16·32·48), PNG 5종, site.webmanifest, <code>&lt;head&gt;</code> 코드를 ZIP 하나로</li><li><strong>내보내기</strong>: 이름 규칙(토큰 <code>{project}</code> <code>{name}</code> <code>{index}</code> 등), ZIP, 프로젝트 폴더에 바로 저장, <code>prompts.csv</code></li><li><strong>짧은 파일 이름</strong>: 낱장 내려받기는 <code>PastenCreate_날짜_번호</code> 형식</li></ul>
+<h3>가져오기(Flow 연계)</h3>
+<ul><li>[Flow로 보내기] → 프롬프트 복사 + Flow 새 탭 + "Flow 결과 기다리는 중" 카드</li><li>폴더 감시(연결한 폴더에 새로 생긴 이미지를 약 3초 안에 가져옴), 끌어다 놓기, Ctrl+V 붙여 넣기, 파일 고르기</li></ul>
+<h3>비용·안전·사용 편의</h3>
+<ul><li>생성 전 예상 비용, 상단 사용량 막대(이번 달 유료 사용액, Cloudflare 오늘 뉴런, OpenRouter 무료 횟수), 엔진별 월 예산 한도</li><li>API 키 입력 대화상자(키는 탭 메모리에만, 새로 고치면 사라짐)</li><li>테마 3종: 갤러리형, 귀엽고 밝은, 세련되고 깔끔한(기본)</li><li>단축키: Ctrl+Enter 생성, <code>/</code> 입력칸, 카드에서 화살표·S(★)·Enter(확대)·B(배경 제거)·D(내려받기)·Delete</li><li>시작 화면(2초), [프롬프트 삭제] 버튼, 결과 세션 보관(새로 고쳐도 유지)</li></ul>
+    </section>
+    <section id="sec-4" class="card">
+      <h2>4. 기술 스택 및 아키텍처</h2>
+<h3>구성 요소</h3>
+<div class="table-wrap"><table><thead><tr><th>구분</th><th>사용한 것</th><th>선택한 이유</th></tr></thead><tbody><tr><td>화면</td><td>HTML + CSS + 바닐라 JS(ES 모듈), 빌드 없음</td><td>GitHub Pages에 파일 그대로 올리면 동작. 의존성 관리가 필요 없음</td></tr><tr><td>저장</td><td>localStorage(설정·사용량·모델 목록), IndexedDB(세션 결과·이미지·폴더 연결)</td><td>서버 없이 브라우저 안에서 해결. 키는 어디에도 저장하지 않음</td></tr><tr><td>생성 API</td><td>OpenRouter Images API, Gemini <code>generateContent</code>, Cloudflare Workers AI</td><td>세 곳 모두 브라우저에서 바로 부르거나(OpenRouter·Gemini, CORS 허용) 작은 Worker 하나로 중계</td></tr><tr><td>중계 서버</td><td>Cloudflare Worker(<code>worker/cf-image-proxy.js</code>)</td><td>Workers AI는 브라우저에서 바로 부를 수 없어 내 계정에 Worker를 둠. 무료 플랜</td></tr><tr><td>배경 제거</td><td><code>@imgly/background-removal</code> 1.7.0(jsDelivr), Web Worker 안에서 실행</td><td>무료, 브라우저 안 처리, WebGPU가 있으면 사용</td></tr><tr><td>이미지 처리</td><td>Canvas(OffscreenCanvas)</td><td>자르기·크기·형식 변환을 외부 서버 없이</td></tr><tr><td>ZIP·ICO</td><td>직접 구현(store 방식 ZIP, PNG를 담은 ICO)</td><td>라이브러리 없이 작고 테스트하기 쉬움</td></tr><tr><td>폴더 저장·감시</td><td>File System Access API</td><td>프로젝트 폴더 저장과 Flow 다운로드 폴더 감시(Chrome·Edge)</td></tr><tr><td>테스트</td><td><code>node --test</code>(단위 88개), Playwright(브라우저 확인)</td><td>순수 로직은 자동 테스트, 화면은 스크린샷 비교</td></tr><tr><td>배포</td><td>GitHub 공개 저장소 + GitHub Pages</td><td>무료, push하면 자동 반영</td></tr></tbody></table></div>
+<h3>폴더 구조</h3>
+<div class="table-wrap"><table><thead><tr><th>경로</th><th>역할</th></tr></thead><tbody><tr><td><code>index.html</code></td><td>앱 틀, 시작 화면</td></tr><tr><td><code>css/</code></td><td><code>tokens.css</code>(테마 색), <code>base.css</code>(공통), <code>themes.css</code>(테마별 차이)</td></tr><tr><td><code>js/app.js</code></td><td>상태, 동작(actions), 화면 갱신을 묶는 진입점</td></tr><tr><td><code>js/engines/</code></td><td>엔진 어댑터: <code>openrouter.js</code>, <code>gemini.js</code>, <code>gemini-batch.js</code>, <code>cloudflare.js</code></td></tr><tr><td><code>js/ui/</code></td><td>화면 조각: 헤더, 프리셋, 프롬프트, 결과 격자, 오른쪽 패널, 설정, 대화상자</td></tr><tr><td><code>js/</code> 나머지</td><td><code>keys.js</code>(메모리 키), <code>cost.js</code>(비용·예산), <code>queue.js</code>·<code>runner.js</code>(대기열·재시도), <code>batch.js</code>(목록·CSV), <code>presets.js</code>, <code>imageops.js</code>, <code>bgremove*.js</code>, <code>naming.js</code>, <code>zip.js</code>, <code>favicon.js</code>, <code>export.js</code>, <code>flow.js</code>, <code>store.js</code></td></tr><tr><td><code>worker/cf-image-proxy.js</code></td><td>Cloudflare Worker 코드(토큰 없음, 사용자가 대시보드에 붙여 넣음)</td></tr><tr><td><code>tests/</code></td><td>단위 테스트 6개 파일</td></tr><tr><td><code>docs/</code>, <code>design/</code></td><td>PRD, 구현 계획, M0 조사, 디자인 명세·시안, 시작 화면 원본</td></tr></tbody></table></div>
+<h3>데이터 흐름</h3>
+<ol><li>프롬프트 + 프리셋 → 최종 프롬프트 → 고른 엔진·장 수만큼 "결과" 생성(대기 상태)</li><li>실행기(<code>runner.js</code>)가 엔진별 동시 처리 수를 지켜 어댑터를 부르고, 429·5xx는 2→4→8초 재시도</li><li>받은 이미지는 화면에 먼저 보여 주고 IndexedDB에 저장, 비용은 사용량에 기록</li><li>후처리·내보내기는 저장된 원본(또는 배경 제거본)에서 매번 새로 만들어 원본을 바꾸지 않음</li></ol>
+    </section>
+    <section id="sec-5" class="card">
+      <h2>5. 개발 과정 (타임라인)</h2>
+<div class="table-wrap"><table><thead><tr><th>날짜</th><th>단계</th><th>내용</th></tr></thead><tbody><tr><td>11-27</td><td>기획</td><td>PRD v0.2, 디자인 시안 3종, 구현 계획(M0~M5)</td></tr><tr><td>11-27</td><td>M0 조사</td><td>엔진별 최신 API·모델·가격·CORS 확인, 기본 모델 확정</td></tr><tr><td>11-27</td><td>M1</td><td>3단 화면 틀, 테마 3종 즉시 전환, 메모리 전용 키 대화상자, OpenRouter 생성, 결과 카드·확대 보기, 세션 보관</td></tr><tr><td>11-28</td><td>M2</td><td>Gemini·Cloudflare 엔진, Worker 중계, 비교 격자, 엔진별 예산</td></tr><tr><td>11-28</td><td>수정</td><td>Cloudflare 안전 필터(8007)·하루 한도(4006) 오류 안내 개선</td></tr><tr><td>11-28</td><td>M3</td><td>목록·CSV 일괄 생성, 대기열, Gemini 배치, 프리셋 관리</td></tr><tr><td>11-28</td><td>M4</td><td>배경 제거, 후처리, 파비콘 세트, ZIP·폴더 저장, 이름 규칙</td></tr><tr><td>11-29</td><td>M5</td><td>Flow 연계(보내기·폴더 감시·끌어다 놓기·붙여 넣기), 기준 이미지, 단축키, 오류 문구 정리</td></tr><tr><td>11-29</td><td>다듬기</td><td>귀엽고 밝은 테마 버튼 줄 정리, 미리보기 눌러 확대, 맞춤법 7건, 짧은 파일 이름, 시작 화면, 프롬프트 삭제 버튼</td></tr></tbody></table></div>
+<p>진행 방식: 마일스톤마다 구현 → 단위 테스트 → Playwright 브라우저 확인 → 별도 검토(code-reviewer) → 검토 결과 반영 → 사용자 확인 → 사용자가 직접 커밋.</p>
+    </section>
+    <section id="sec-6" class="card">
+      <h2>6. Cloudflare Worker 연결 과정</h2>
+<p>Cloudflare Workers AI는 하루 10,000뉴런까지 무료라 이 앱의 무료 주력 엔진입니다. 브라우저에서 바로 부를 수 없어 내 계정에 작은 Worker(중계 서버)를 하나 만들어 씁니다. 아래는 실제로 따라 한 순서입니다. Cloudflare 대시보드는 자주 개편되어 메뉴 이름이 조금 다를 수 있습니다.</p>
+<h3>1단계: 가입과 무료 한도</h3>
+<ul><li><code>dash.cloudflare.com</code>에서 가입하고 Free 플랜을 씁니다. 결제 정보는 필요 없습니다.</li><li>무료 한도: Workers AI 하루 10,000뉴런(UTC 0시 = 한국 오전 9시 초기화), Worker 요청 하루 10만 건</li><li>한도를 넘으면 요청이 실패할 뿐 요금은 나가지 않습니다.</li><li>장당 뉴런(가격표 계산): FLUX.1 schnell 약 58, FLUX.2 klein 4B 약 104 → 하루 약 170장 / 95장</li></ul>
+<h3>2단계: Worker 만들기</h3>
+<ol><li>Workers &amp; Pages → Create application → Hello World 템플릿을 고릅니다.</li><li>이름을 정합니다(예: <code>pnc-image</code>). 첫 Worker라면 <code>workers.dev</code> 하위 주소도 정합니다.</li><li>Deploy를 누르면 주소가 생깁니다: <code>https://이름.하위주소.workers.dev</code></li></ol>
+<h3>3단계: 코드 붙여 넣기</h3>
+<ol><li>앱의 설정 → Cloudflare 구역에서 [코드 복사]를 누릅니다(저장소의 <code>worker/cf-image-proxy.js</code>와 같은 코드).</li><li>Worker 화면의 Edit code에서 기존 내용을 모두 지우고 붙여 넣습니다.</li><li>Deploy를 누릅니다.</li></ol>
+<h3>4단계: Workers AI 바인딩</h3>
+<ol><li>Worker의 Bindings(또는 Settings → Bindings) → Add binding → Workers AI</li><li>변수 이름을 정확히 <code>AI</code>로 합니다(코드가 <code>env.AI</code>를 씀).</li></ol>
+<h3>5단계: APP_TOKEN 만들기</h3>
+<p>APP_TOKEN은 Cloudflare가 발급하는 값이 아니라 <strong>내가 직접 만드는 비밀번호</strong>입니다. 아무나 내 Worker로 무료 한도를 써 버리지 못하게 막는 열쇠입니다. Windows PowerShell에서 길고 무작위인 값을 만들었습니다.</p>
+<pre><code>$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); -join ($b | % { $_.ToString('x2') })</code></pre>
+<ul><li>나온 64글자 값을 비밀번호 관리 프로그램에 보관합니다.</li><li>저장소·코드·설정 파일에는 넣지 않습니다. 앱도 저장하지 않고 탭 메모리에만 두므로 새로 고칠 때마다 다시 넣습니다.</li></ul>
+<h3>6단계: 변수와 비밀 등록</h3>
+<p>Settings → Variables and Secrets에서 두 값을 넣고 Deploy합니다.</p>
+<div class="table-wrap"><table><thead><tr><th>이름</th><th>종류</th><th>값</th></tr></thead><tbody><tr><td><code>APP_TOKEN</code></td><td>Secret(반드시 비밀)</td><td>5단계에서 만든 값</td></tr><tr><td><code>ALLOWED_ORIGINS</code></td><td>Text</td><td>앱 주소 목록, 쉼표로 구분. 예: <code>http://localhost:8000,https://poguni.github.io</code></td></tr></tbody></table></div>
+<ul><li><code>ALLOWED_ORIGINS</code>에는 끝의 <code>/</code>와 하위 경로(<code>/paste-n-create</code>)를 넣지 않습니다. 브라우저가 보내는 Origin과 글자 그대로 비교하기 때문입니다.</li></ul>
+<h3>7단계: 앱에 연결</h3>
+<ol><li>앱 설정 → Cloudflare의 Worker 주소 칸에 주소를 넣습니다(주소는 비밀이 아니라 설정에 저장).</li><li>[토큰 넣고 연결 확인] → 키 입력 창에 APP_TOKEN을 붙여 넣고 [연결 확인] → "연결됨"</li><li>FLUX.1 schnell로 한 장 생성해 확인합니다.</li></ol>
+<h3>Worker가 하는 일</h3>
+<ul><li><code>Authorization: Bearer APP_TOKEN</code>을 길이가 같을 때 글자를 모두 비교하는 방식으로 확인(비교 시간으로 토큰을 짐작하지 못하게)</li><li><code>ALLOWED_ORIGINS</code>에 있는 주소만 CORS 허용</li><li>FLUX 모델(<code>@cf/black-forest-labs/</code>)만 중계, 프롬프트 2,048자 제한</li><li>Workers AI 오류를 앱이 알아듣는 상태 코드로 바꿔 돌려줌(한도 끝, 안전 필터, 설정 미완료 등)</li></ul>
+<h3>실제로 겪은 일</h3>
+<ul><li><strong>노란 안내 "배포를 동기화하기 위해 Wrangler 구성을 업데이트하세요"</strong>: Wrangler 파일로 배포하는 사람을 위한 알림입니다. 대시보드만 쓰면 무시해도 됩니다.</li><li><strong>오류 <code>8007: Input prompt contains NSFW content</code></strong>: FLUX.1 schnell 안전 필터가 평범한 프롬프트도 가끔 막습니다. 앱이 처음에는 "프롬프트가 2,048자를 넘었다"고 잘못 안내해서, 안전 필터 오류를 따로 알아보고 "표현을 조금 바꾸거나 다른 엔진으로" 안내하도록 고쳤습니다.</li><li><strong>하루 한도 소진 오류가 3036 외에 4006으로도 옴</strong>: 둘 다 "오늘 한도 끝"으로 처리하고, 실제로 한도가 끝났으면 앱의 남은 뉴런 추정치를 0으로 맞춥니다. 대시보드 사용량(AI → Workers AI, "Neurons used today")과 실제 한도가 어긋난다는 보고도 있어, 앱 표시는 "추정"이라고 밝힙니다.</li><li><strong>브라우저 주소창으로 Worker를 열면 <code>origin not allowed</code></strong>: 정상입니다. 앱 주소에서 보낸 요청만 받기 때문입니다.</li></ul>
+    </section>
+    <section id="sec-7" class="card">
+      <h2>7. 주요 의사결정과 이유</h2>
+<div class="table-wrap"><table><thead><tr><th>결정</th><th>이유</th></tr></thead><tbody><tr><td>API 키를 어디에도 저장하지 않고 탭 메모리에만 둠</td><td>공개 저장소·공개 사이트라 키가 새면 곧바로 과금 위험. 매번 입력하는 불편은 "필요할 때만 대화상자" + 비밀번호 관리 프로그램 붙여 넣기로 줄임</td></tr><tr><td>키는 헤더로만 전송(Gemini도 <code>?key=</code> 대신 <code>x-goog-api-key</code>)</td><td>URL에 넣으면 브라우저 기록·서버 로그에 남음</td></tr><tr><td>빌드 없는 바닐라 JS</td><td>GitHub Pages에 그대로 배포, 의존성 업데이트 부담 없음. UI와 생성 로직을 나눠 두어 나중에 MCP 서버로 재사용하기 쉽게 함</td></tr><tr><td>OpenRouter는 Chat Completions 대신 Images API</td><td>M0 조사에서 새 이미지 모델은 Images API로만 제공된다는 것을 확인</td></tr><tr><td>Gemini는 즉시·배치 모두 <code>generateContent</code></td><td>배치 API가 <code>generateContent</code>에서만 가능. 요청 형식을 하나로 통일</td></tr><tr><td>기본 무료 엔진은 Cloudflare FLUX.1 schnell</td><td>장당 뉴런이 가장 적어 하루 약 170장. 정사각형만 나오는 대신 후처리에서 자르기 안내</td></tr><tr><td>생성 후 끊김·시간 초과는 자동 재시도하지 않음</td><td>이미 생성·청구됐을 수 있어 두 번 청구를 막고, 예상 금액을 사용량에 넣음(안전한 쪽)</td></tr><tr><td>배경 제거는 브라우저 안에서(imgly, AGPL-3.0)</td><td>무료·이미지가 밖으로 나가지 않음. 공개 저장소라 AGPL 조건 충족. 상용화하면 재검토</td></tr><tr><td>ZIP·ICO 직접 구현</td><td>필요한 기능이 작고(store ZIP, PNG ICO), 단위 테스트로 바이트 구조를 확인할 수 있음</td></tr><tr><td>Flow는 자동 조작하지 않음</td><td>공식 API가 없고 비공식 도구는 약관 위반 위험. 복사·새 탭·가져오기만 해서 Flow 화면이 바뀌어도 영향이 작음</td></tr><tr><td>폴더 감시는 연결할 때 있던 파일만 빼고, 두 번 연속 같은 파일만 가져옴</td><td>옮겨 넣은 옛 그림도 받고, 쓰는 중인 파일은 기다림</td></tr><tr><td>낱장 내려받기는 <code>PastenCreate_날짜_번호</code></td><td>프롬프트로 이름을 만들면 파일 이름이 지나치게 길어짐. 여러 장 내보내기는 이름 규칙 유지</td></tr><tr><td>커밋은 사용자가 직접</td><td>사용자 요청. 마일스톤마다 커밋 시점과 메시지만 제안</td></tr></tbody></table></div>
+    </section>
+    <section id="sec-8" class="card">
+      <h2>8. 문제 해결 기록</h2>
+<div class="table-wrap"><table><thead><tr><th>문제</th><th>원인</th><th>해결</th></tr></thead><tbody><tr><td>Cloudflare 안전 필터 오류를 프롬프트 길이 문제로 안내</td><td>오류 코드 8007을 따로 구분하지 않음</td><td><code>cf-nsfw</code> 오류로 나눠 쉬운 안내(표현 바꾸기·다른 엔진)</td></tr><tr><td>하루 한도가 끝났는데 다른 오류처럼 보임</td><td>한도 오류가 3036·4006 두 가지로 옴</td><td>둘 다 한도 끝으로 처리, 남은 뉴런 추정치를 0으로</td></tr><tr><td>저장소 버전을 올리자 저장이 끝없이 멈춤</td><td>예전 버전 앱이 다른 탭에 열려 있어 IndexedDB 업그레이드가 막힘</td><td>"다른 탭을 닫아 주세요" 안내, 결과는 저장을 기다리지 않고 먼저 화면에 표시</td></tr><tr><td>배경 제거 진행률 때문에 조작이 끊김</td><td>진행률이 바뀔 때마다 오른쪽 패널 전체를 다시 그림</td><td>진행률 글자만 바꾸고, 누르는 동안에는 패널 다시 그리기를 미룸</td></tr><tr><td>글자 칸을 고친 직후 버튼 클릭이 사라짐</td><td>change 이벤트로 패널이 다시 그려지며 버튼이 바뀜</td><td>pointerdown~pointerup 동안 다시 그리기 연기</td></tr><tr><td><code>prompts.csv</code>를 엑셀에서 열면 수식이 실행될 수 있음</td><td><code>=</code>, <code>+</code>, <code>-</code>, <code>@</code>로 시작하는 프롬프트</td><td>앞에 <code>'</code>를 붙여 글자로 저장(CSV 주입 방지)</td></tr><tr><td>자르기 영역이 그림 밖으로 1px 나감</td><td>반올림 순서</td><td>너비·높이를 먼저 반올림한 뒤 위치를 맞춤</td></tr><tr><td>폴더 감시가 옮겨 넣은 옛 그림을 무시</td><td>파일 수정 시각으로 거름</td><td>연결 시점 목록만 "이미 있던 파일"로 표시하고 그 뒤로는 수정 시각을 보지 않음</td></tr><tr><td>설정 화면에 파일을 놓으면 브라우저가 그 파일로 이동해 키가 사라짐</td><td>작업 화면 밖에서는 drop 기본 동작을 막지 않음</td><td>파일 끌어다 놓기는 어느 화면에서든 막고 안내</td></tr><tr><td>기준 이미지를 읽는 사이 탭을 닫으면 보내지 않은 요청이 비용으로 기록</td><td>'생성 중'으로 바꾼 뒤에 기준 이미지를 읽음</td><td>기준 이미지를 먼저 읽고 나서 '생성 중'으로 바꿈</td></tr><tr><td>귀엽고 밝은 테마에서 프롬프트 카드가 5줄이라 결과가 잘 안 보임</td><td>생성 버튼만 따로 한 줄을 차지</td><td>비율 버튼과 생성 버튼을 한 묶음으로 두고 칩 안 간격을 조금 줄임(다른 테마와 같은 줄 수)</td></tr><tr><td>브라우저가 예전 JS 파일을 계속 씀</td><td>정적 서버의 캐시</td><td>확인할 때 Ctrl+Shift+R, 자동 확인에서는 캐시 비우기</td></tr><tr><td>맞춤법: "4:3로", "9:16로" 등 변수 뒤 조사 오류</td><td>비율·이름에 따라 받침이 달라짐</td><td>"4:3 비율로", "을(를)" 형식으로 고침(7건)</td></tr></tbody></table></div>
+    </section>
+    <section id="sec-9" class="card">
+      <h2>9. 보안/성능 고려사항</h2>
+<h3>보안</h3>
+<ul><li>API 키·APP_TOKEN은 코드·저장소·localStorage·sessionStorage·IndexedDB·쿠키·URL·로그·내보낸 파일·오류 문구 어디에도 남기지 않음(<code>keys.js</code> 메모리 전용). 테스트로 요청 URL·본문에 키가 없는지 확인</li><li>키는 <code>Authorization: Bearer</code>(OpenRouter·Worker) 또는 <code>x-goog-api-key</code>(Gemini) 헤더로만 전송</li><li>Worker 주소와 폴더 연결 정보는 비밀이 아니라 저장. APP_TOKEN은 저장하지 않음</li><li>배경 제거·후처리·Flow 가져오기는 모두 브라우저 안에서 처리, 이미지는 고른 생성 엔진에만 감</li><li>예산 한도: 진행 중 요청의 예상분까지 더해 이번 달 한도를 넘으면 생성 버튼을 막음</li><li>CSV 주입 방지, Worker 토큰 비교 시간 공격 방지, 새 탭은 <code>opener = null</code></li><li>공개 저장소: Secret scanning·Push protection 권장, OpenRouter는 사용 한도를 건 전용 키 권장</li></ul>
+<h3>성능</h3>
+<ul><li>결과가 한꺼번에 많이 바뀌어도 화면은 한 프레임에 한 번만 다시 그림, 바뀐 카드만 새로 만듦</li><li>결과 카드 258장일 때 100장을 한꺼번에 붙여 넣기: 1.4초, 가장 긴 멈춤 31ms, 카드 고르기 30ms</li><li>배경 제거는 Web Worker에서 실행해 화면이 멈추지 않음. 모델(44~176MB)은 처음 한 번만 내려받고 캐시</li><li>기준 이미지는 긴 변 1024px JPEG로 한 번만 줄여 여러 장에 재사용</li><li>시작 화면 이미지는 WebP로 바꿔 520KB → 55KB</li></ul>
+    </section>
+    <section id="sec-10" class="card">
+      <h2>10. 테스트 및 검증</h2>
+<h3>단위 테스트 (<code>npm test</code>, 88개 모두 통과)</h3>
+<div class="table-wrap"><table><thead><tr><th>파일</th><th>개수</th><th>확인하는 것</th></tr></thead><tbody><tr><td><code>core.test.js</code></td><td>16</td><td>키 메모리 보관·마스킹, 비용·사용량·예산 계산, 설정 정규화</td></tr><tr><td><code>openrouter.test.js</code></td><td>12</td><td>요청 본문(지원하는 값만), 가까운 비율, 오류 → 쉬운 말, 키가 URL·본문에 없는지</td></tr><tr><td><code>engines.test.js</code></td><td>21</td><td>Gemini·Cloudflare 요청과 오류, 차단 사유, 한도 오류</td></tr><tr><td><code>batch.test.js</code></td><td>16</td><td>목록·CSV 해석, 대기열 80건, 429 재시도, 취소, 일시 정지, Gemini 배치</td></tr><tr><td><code>export.test.js</code></td><td>15</td><td>이름 규칙, <code>_2</code> 중복, prompts.csv, ZIP CRC, ICO 바이트, 자르기·크기 계산</td></tr><tr><td><code>flow.test.js</code></td><td>8</td><td>가져오기 형식 판별, 폴더 감시 새 파일 고르기, 기준 이미지 요청, 취소 시 비용 없음</td></tr></tbody></table></div>
+<h3>브라우저 확인 (Playwright, 과금 없음)</h3>
+<ul><li>세 테마 화면을 1440×784 등에서 찍어 시안과 비교, Tab 이동 시 초점 표시 확인</li><li>실제 배경 제거(빠름): 모델 내려받기 포함 약 20초, 두 번째부터 캐시</li><li>자르기 3:4 → 512×512 WebP 내려받기, ZIP(한글 이름·prompts.csv), 파비콘 ZIP 8개 파일</li><li>폴더 저장·감시는 브라우저 내부 저장소(OPFS)를 폴더 대신 연결해 확인: <code>_2</code> 붙이기, 덮어쓰기, 새 파일 약 1.2~3초 안에 가져오기</li><li>기준 이미지가 실제 요청 본문에 들어가는지 가짜 응답으로 확인</li><li>매 마일스톤 뒤 별도 코드 검토(code-reviewer)를 받아 지적을 반영(M4 16건, M5 15건)</li></ul>
+<h3>사용자 직접 확인</h3>
+<ul><li>실제 키로 OpenRouter·Gemini·Cloudflare 생성, Cloudflare Worker 연결</li><li>Flow에서 내려받은 그림이 연결한 폴더를 통해 대기 카드에 채워지는 것 확인</li></ul>
+    </section>
+    <section id="sec-11" class="card">
+      <h2>11. 배포</h2>
+<ul><li>저장소: <code>https://github.com/poguni/paste-n-create</code> (공개)</li><li>방식: GitHub Pages, <code>main</code> 브랜치 루트에서 바로 배포(빌드 없음)</li><li>예정 주소: <code>https://poguni.github.io/paste-n-create/</code></li><li>배포 순서<ul><li>저장소 Settings → Pages → Source <code>Deploy from a branch</code>, Branch <code>main</code> / <code>/ (root)</code> → Save</li><li>Cloudflare Worker의 <code>ALLOWED_ORIGINS</code>에 <code>https://poguni.github.io</code> 추가 후 Deploy</li><li>Gemini 키에 웹사이트 제한을 걸었다면 <code>https://poguni.github.io/*</code> 추가</li><li>이후에는 <code>main</code>에 push하면 1~2분 안에 자동 반영</li></ul></li><li>주의: 결과·설정·폴더 연결은 주소마다 따로 저장되어 localhost의 결과는 배포 사이트에 나오지 않음</li></ul>
+    </section>
+    <section id="sec-12" class="card">
+      <h2>12. 알려진 한계</h2>
+<ul><li><strong>키를 매번 입력</strong>: 보안을 위해 저장하지 않으므로 새로 고칠 때마다 다시 넣어야 함</li><li><strong>비용은 추정 포함</strong>: Gemini는 장당 가격표 기준, Cloudflare 뉴런은 계산식 추정. 기준 이미지(입력 이미지) 비용은 예상 비용에 빠짐</li><li><strong>폴더 저장·감시는 Chrome·Edge만</strong>: 다운로드 폴더 자체는 브라우저가 막을 수 있어 하위 폴더(<code>다운로드\flow</code>)와 Chrome 다운로드 위치 변경이 필요. 새로 고친 뒤 권한을 다시 허용해야 할 수 있음</li><li><strong>FLUX.1 schnell은 정사각형만</strong>: 다른 비율은 후처리 자르기로 맞춤</li><li><strong>Cloudflare 안전 필터 오탐</strong>: 평범한 프롬프트도 가끔 막힘</li><li><strong>배경 제거 "빠름"</strong>: 흰 배경이 얼룩처럼 남을 수 있음. 정밀 모델은 176MB로 처음 내려받기가 김</li><li><strong>GitHub Pages는 멀티스레드 불가</strong>: 배경 제거가 한 스레드로 돌아 느릴 수 있고, 콘솔에 무해한 경고 2건이 찍힘</li><li><strong>배경 제거 라이브러리 AGPL-3.0</strong>: 지금은 공개 저장소라 괜찮지만 비공개·상용으로 바꾸면 재검토 필요</li><li><strong>Gemini 2.5 Flash Image 종료 예정(2027-03-15)</strong>: 그 전에 설정에서 기본 모델을 바꿔야 함</li><li><strong>결과는 현재 세션만 보관</strong>: 영구 기록·검색은 없음. "세션 비우기"를 하면 되살릴 수 없음</li><li><strong>확인하지 못한 것</strong>: 실제 <code>showDirectoryPicker</code> 창에서의 프로젝트 폴더 저장 전 과정, 배경 제거 보통·정밀 품질, WebGPU 없는 환경, GPT Image 투명 배경 생성, 기준 이미지로 실제 화풍이 맞는지</li></ul>
+    </section>
+    <section id="sec-13" class="card">
+      <h2>13. 향후 개선 아이디어 / 업데이트 계획</h2>
+<h3>다음에 하면 좋을 것</h3>
+<ul><li><strong>배포 마무리</strong>: GitHub Pages 켜기, Worker·Gemini 키에 새 주소 등록, 배포 사이트에서 전 기능 점검</li><li><strong>남은 실제 확인</strong>: 실제 폴더 선택 창으로 프로젝트 폴더 저장, 배경 제거 "보통", GPT Image 투명 배경, 기준 이미지로 일괄 생성</li><li><strong>설정 백업·복원</strong>: 프리셋·모델 목록·이름 규칙을 JSON으로 내보내고 불러오기(PRD에 있었지만 미룸). 기기를 바꾸거나 localhost → 배포 사이트로 옮길 때 필요</li><li><strong>기준 이미지 비용을 예산에 반영</strong>: 입력 이미지 추정치를 예상 비용에 더하기</li><li><strong>Gemini 기본 모델 교체 준비</strong>: 2.5 Flash Image 종료 전에 Nano Banana 2.1로 바꾸고 안내</li></ul>
+<h3>여유 있으면</h3>
+<ul><li><strong>기록과 갤러리</strong>: 프롬프트·엔진·비용과 함께 이미지를 영구 보관, 검색·태그·프로젝트별 분류, "같은 조건으로 다시 만들기"</li><li><strong>프롬프트 다듬기 도우미</strong>: 한국어 아이디어를 엔진에 맞는 영어 프롬프트로 바꾸고 변형 4개 제안(저렴한 텍스트 모델)</li><li><strong>스프라이트·아이콘 시트</strong>: 여러 장을 한 장으로 합치고 좌표 JSON 만들기</li><li><strong>프리셋별 내보내기 기본값</strong>: 프리셋을 고르면 크기·형식·이름 규칙이 함께 바뀌기</li><li><strong>저장 공간 경고</strong>: 브라우저 저장 공간이 500MB를 넘으면 작업 화면에서도 알림</li><li><strong>두 장 겹쳐 비교하는 슬라이더</strong>, 확대 보기에서 원본·배경 제거본 바꿔 보기</li></ul>
+<h3>아이디어 수준</h3>
+<ul><li><strong>MCP 서버 모드</strong>: Claude Code가 코딩 중에 "로그인 화면 아이콘 3개 만들어 줘"라고 하면 이 앱의 엔진·프리셋으로 생성해 프로젝트 폴더에 저장. 생성 로직을 UI와 나눠 두었으므로 재사용 가능</li><li><strong>이미지 편집</strong>: 일부만 고치기, 배경만 바꾸기, 업스케일(지원 모델)</li><li><strong>예비 무료 엔진</strong>: Pollinations, Together AI 무료 FLUX 등(정책 변화가 잦아 지금은 제외)</li><li><strong>로컬 생성</strong>: GPU가 생기면 ComfyUI 연결</li><li><strong>rembg 계열 배경 제거 비교</strong>: 품질을 비교해 선택 옵션으로 추가</li></ul>
+    </section>
+    <p class="foot">이미지 작업실 · 개발 보고서 v1</p>
+  </main>
+</div>
+<script>
+  const sidebar = document.getElementById('sidebar');
+  const toggle = document.getElementById('navToggle');
+  const links = document.querySelectorAll('nav.sidebar a');
+  const sections = [...links].map(a => document.querySelector(a.getAttribute('href')));
+  const setActive = (id) => links.forEach(a => {
+    const on = a.getAttribute('href') === '#' + id;
+    a.classList.toggle('active', on);
+    if (on) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current');
+  });
+  const observer = new IntersectionObserver((entries) => {
+    entries.forEach((entry) => { if (entry.isIntersecting) setActive(entry.target.id); });
+  }, { rootMargin: '-20% 0px -70% 0px' });
+  sections.forEach((el) => el && observer.observe(el));
+  // 모바일: 목차 접기·펼치기, 항목을 누르면 접는다
+  toggle.addEventListener('click', () => {
+    const open = sidebar.classList.toggle('open');
+    toggle.setAttribute('aria-expanded', String(open));
+  });
+  links.forEach(a => a.addEventListener('click', () => {
+    setActive(a.getAttribute('href').slice(1));
+    sidebar.classList.remove('open');
+    toggle.setAttribute('aria-expanded', 'false');
+  }));
+  if (sections[0]) setActive(sections[0].id);
+</script>
+</body>
+</html>
