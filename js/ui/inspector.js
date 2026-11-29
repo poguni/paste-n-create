@@ -52,7 +52,7 @@ function infoTab(r, ctx, starred) {
   const cost = r.engine === 'cloudflare' ? `무료 · 약 ${r.neuronsPerImage || 0}뉴런(추정)`
     : isFreeEngine(r.engine) ? '무료' : r.costUsd == null ? '–' : `$${fmtUsd(r.costUsd)}${r.costIsEstimate ? ' (추정)' : ''}`;
   // 엔진이 지원하지 않는 비율은 가까운 비율로 만듭니다. 원하는 비율은 후처리 탭의 자르기로 맞춥니다.
-  const aspectNote = done && r.sentAspect && r.sentAspect !== r.aspect ? ` → ${r.sentAspect}로 생성(후처리에서 자르기)` : '';
+  const aspectNote = done && r.sentAspect && r.sentAspect !== r.aspect ? ` → ${r.sentAspect} 비율로 생성(후처리에서 자르기)` : '';
   const info = h('dl', { class: 'insp-info' },
     r.name ? [h('dt', null, '이름'), h('dd', null, r.name)] : null,
     h('dt', null, '엔진'), h('dd', null, `${r.provider} · ${r.modelLabel}`),
@@ -160,8 +160,8 @@ function postTab(r, ctx) {
     h('div', { class: 'insp-line' },
       h('select', { class: 'select select-sm', 'data-fk': 'crop-ratio', 'aria-label': '자르기 비율', onchange: (e) => actions.setCrop(r.id, e.target.value ? { ratio: e.target.value, cx: crop?.cx ?? 0.5, cy: crop?.cy ?? 0.5, scale: crop?.scale ?? 1 } : null) },
         h('option', { value: '' }, '자르지 않음'),
-        CROP_RATIOS.map((a) => h('option', { value: a, selected: crop?.ratio === a }, `${a}로 자르기`))),
-      r.sentAspect && r.sentAspect !== r.aspect && !crop ? h('button', { type: 'button', class: 'link-btn', onclick: () => actions.setCrop(r.id, { ratio: r.aspect, cx: 0.5, cy: 0.5, scale: 1 }) }, `요청 비율 ${r.aspect}로`) : null),
+        CROP_RATIOS.map((a) => h('option', { value: a, selected: crop?.ratio === a }, `${a} 비율로 자르기`))),
+      r.sentAspect && r.sentAspect !== r.aspect && !crop ? h('button', { type: 'button', class: 'link-btn', onclick: () => actions.setCrop(r.id, { ratio: r.aspect, cx: 0.5, cy: 0.5, scale: 1 }) }, `요청 비율(${r.aspect})로`) : null),
     crop ? cropEditor(r, ctx) : null,
     crop ? h('label', { class: 'insp-line' }, h('span', { class: 'insp-label' }, '영역 크기'),
       h('input', { type: 'range', min: '20', max: '100', step: '1', value: String(Math.round((crop.scale ?? 1) * 100)), 'data-fk': 'crop-scale', onchange: (e) => actions.setCrop(r.id, { ...crop, scale: Number(e.target.value) / 100 }) })) : null,
@@ -323,7 +323,7 @@ function exportTab(r, ctx) {
     h('div', { class: 'insp-line' },
       h('label', { class: 'check' }, h('input', { type: 'checkbox', 'data-fk': 'csv', checked: ex.promptsCsv, onchange: (e) => actions.setExport({ promptsCsv: e.target.checked }) }), 'prompts.csv 함께 저장'),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', 'data-fk': 'overwrite', checked: ex.overwrite, onchange: (e) => actions.setExport({ overwrite: e.target.checked }) }), '같은 이름 덮어쓰기')),
-    h('p', { class: 'field-hint' }, ex.overwrite ? '폴더에 같은 이름이 있으면 덮어씁니다.' : '같은 이름이 있으면 덮어쓰지 않고 _2를 붙입니다. 번호는 완료한 순서대로 이미지마다 정해집니다. prompts.csv는 여러 장을 ZIP이나 폴더로 보낼 때 들어갑니다.'));
+    h('p', { class: 'field-hint' }, ex.overwrite ? '폴더에 같은 이름이 있으면 덮어씁니다.' : '같은 이름이 있으면 덮어쓰지 않고 _2를 붙입니다. 번호는 만든 순서대로 이미지마다 정해집니다. prompts.csv는 여러 장을 ZIP이나 폴더로 보낼 때 들어갑니다.'));
 
   const can = ctx.canPickFolder();
   const folder = section('프로젝트 폴더',

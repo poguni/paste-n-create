@@ -504,7 +504,7 @@ async function finishResult(id, out, started, r0) {
 async function runResult(id) {
   const o = await runner.run(id, {
     onStart: (started) => patchResult(id, { status: 'running', startedAt: started, retryNote: '', error: null }),
-    onRetry: (n, err, ms) => patchResult(id, { retryNote: `${err.message} (${n}/3번째 재시도, ${ms / 1000}초 뒤)` }, { save: false }),
+    onRetry: (n, err, ms) => patchResult(id, { retryNote: `${err.message} (재시도 ${n}/3, ${ms / 1000}초 뒤)` }, { save: false }),
   });
   if (o.kind === 'done') return finishResult(id, o.out, o.started, o.r0);
   if (o.kind !== 'failed') return;
@@ -1414,7 +1414,7 @@ const actions = {
     if (!p) return;
     savePresets(isNew ? [...state.presets, p] : state.presets.map((x) => (x.id === p.id ? p : x)));
     if (isNew || state.presetId === p.id) actions.selectPreset(p.id);
-    toast(isNew ? `프리셋 "${p.name}"을 만들었습니다.` : `프리셋 "${p.name}"을 저장했습니다.`);
+    toast(isNew ? `프리셋 "${p.name}"을(를) 만들었습니다.` : `프리셋 "${p.name}"을(를) 저장했습니다.`);
   },
 
   duplicatePreset(id) {
@@ -1431,7 +1431,7 @@ const actions = {
   deletePreset(id) {
     if (state.presets.length <= 1) return;
     const p = findPreset(id, state.presets);
-    if (!confirm(`프리셋 "${p.name}"을 지울까요? 기본 프리셋은 설정에서 "기본값으로 되돌리기"로 되살릴 수 있습니다.`)) return;
+    if (!confirm(`프리셋 "${p.name}"을(를) 지울까요? 기본 프리셋은 설정에서 "기본값으로 되돌리기"로 되살릴 수 있습니다.`)) return;
     savePresets(state.presets.filter((x) => x.id !== id));
     if (state.presetId === id) actions.selectPreset(state.presets[0].id);
   },

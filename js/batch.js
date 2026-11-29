@@ -147,8 +147,8 @@ export function buildPlan({ items, picks, options, presets, preset, aspect, coun
     let engines = picks;
     if (it.engine) {
       const o = resolveEngine(it.engine, options);
-      if (!o) { warnings.push(`${it.line}번째 줄: 엔진 "${it.engine}"을 찾지 못해 건너뜁니다.`); continue; }
-      if (o.disabled) { warnings.push(`${it.line}번째 줄: ${o.label}은 지금 쓸 수 없어 건너뜁니다(${o.note || '사용 안 함'}).`); continue; }
+      if (!o) { warnings.push(`${it.line}번째 줄: 엔진 "${it.engine}"을(를) 찾지 못해 건너뜁니다.`); continue; }
+      if (o.disabled) { warnings.push(`${it.line}번째 줄: ${o.label}은(는) 지금 쓸 수 없어 건너뜁니다(${o.note || '사용 안 함'}).`); continue; }
       engines = [{ ...o, count: counts[o.key] || 1 }];
     }
     for (const o of engines) {

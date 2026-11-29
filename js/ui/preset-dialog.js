@@ -48,7 +48,7 @@ export function openPresetDialog({ preset, isNew, canDelete }) {
     preview,
     h('div', { class: 'form-row' },
       field('권장 비율', aspect),
-      field('배경 제거(M4에서 사용)', removeBg),
+      field('배경 제거', removeBg),
       h('div', { class: 'field' }, '견본 색', h('span', { class: 'color-pair' }, colorA, colorB))),
     msg,
     h('div', { class: 'dlg-actions' },

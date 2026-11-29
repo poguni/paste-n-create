@@ -183,7 +183,7 @@ export function mountResults({ toolbarEl, gridEl }, ctx) {
     }
 
     const actions1 = r.status === 'done'
-      ? [actBtn('zoom', '확대', () => actions.zoom(r.id)), ctx.isOutside(r) ? null : actBtn('refresh', '다시 생성', () => actions.regenerate(r.id)), actBtn('download', '다운로드', () => actions.download(r.id)), actBtn('trash', '삭제', () => actions.remove(r.id))]
+      ? [actBtn('zoom', '확대', () => actions.zoom(r.id)), ctx.isOutside(r) ? null : actBtn('refresh', '다시 생성', () => actions.regenerate(r.id)), actBtn('download', '내려받기', () => actions.download(r.id)), actBtn('trash', '삭제', () => actions.remove(r.id))]
       : r.status === 'failed' || r.status === 'waiting'
         ? [actBtn('trash', '삭제', () => actions.remove(r.id))]
         : [actBtn('close', '취소', () => actions.cancel(r.id))];

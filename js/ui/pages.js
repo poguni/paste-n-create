@@ -118,7 +118,7 @@ function geminiSection(ctx, upd) {
         h('span', null, m.label), h('code', null, m.id),
         have.has(m.id) ? h('span', { class: 'badge' }, '추가됨') : h('button', {
           type: 'button', class: 'btn btn-sm',
-          onclick: () => { upd((x) => path(x).push({ id: m.id, label: m.label, unitCostUsd: 0.039, enabled: true })); toast(`${m.id}를 추가했습니다. 장당 비용은 $0.039로 넣어 두었으니 가격표를 보고 고쳐 주세요.`); },
+          onclick: () => { upd((x) => path(x).push({ id: m.id, label: m.label, unitCostUsd: 0.039, enabled: true })); toast(`${m.id}을(를) 추가했습니다. 장당 비용은 $0.039로 넣어 두었으니 가격표를 보고 고쳐 주세요.`); },
         }, '추가')))
         : h('div', { class: 'section-desc' }, '이미지 모델이 없습니다. 키의 프로젝트에서 Gemini API가 켜져 있는지 확인해 주세요.'))) : null;
 
@@ -296,7 +296,7 @@ function renderSettings(el, ctx) {
       id: m.id, label: m.name.includes(':') ? m.name.split(':').slice(1).join(':').trim() : m.name,
       slot: 'balanced', unitCostUsd: price ?? 0.05, costIsEstimate: price === null, enabled: true,
     }));
-    toast(price === null ? `${m.id}를 추가했습니다. 토큰 단위 과금이라 장당 비용은 $0.05로 추정해 두었습니다.` : `${m.id}를 추가했습니다. 장당 $${fmtUsd(price)}.`);
+    toast(price === null ? `${m.id}을(를) 추가했습니다. 토큰 단위 과금이라 장당 비용은 $0.05로 추정해 두었습니다.` : `${m.id}을(를) 추가했습니다. 장당 $${fmtUsd(price)}.`);
   }
 
   const catalogBox = showCatalog ? h('div', { class: 'catalog-box' },
@@ -333,7 +333,7 @@ function renderSettings(el, ctx) {
         : state.catalogError ? h('span', { style: 'color:var(--danger)' }, state.catalogError)
           : free.length ? free.map((id) => h('span', null, h('span', { class: 'badge badge-free' }, '무료'), ' ', id))
             : h('span', { class: 'muted' }, '현재 무료 이미지 모델이 없습니다.')),
-    h('div', null, h('button', { type: 'button', class: 'btn btn-sm', disabled: state.catalogLoading, onclick: () => actions.refreshCatalog() }, icon('refresh', 14), '새로고침')));
+    h('div', null, h('button', { type: 'button', class: 'btn btn-sm', disabled: state.catalogLoading, onclick: () => actions.refreshCatalog() }, icon('refresh', 14), '새로 고침')));
 
   // 예산·기본값
   const num = (label, value, onchange, attrs = {}) => h('label', { class: 'field' }, label,
