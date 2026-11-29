@@ -175,3 +175,9 @@ test('검토 반영: CSV 수식 막기와 확장자', () => {
   assert.equal(extOf('application/octet-stream'), 'png');
   assert.equal(extOf('image/svg+xml'), 'png');
 });
+
+test('후처리 탭 낱장 저장 이름: PastenCreate_날짜_2자리 번호(대소문자 유지)', () => {
+  const rule = 'PastenCreate_{date}_{index}';
+  assert.equal(renderName(rule, { date: '20261129', index: 3 }, { slug: false, digits: 2 }), 'PastenCreate_20261129_03');
+  assert.equal(renderName(rule, { date: '20261129', index: 125 }, { slug: false, digits: 2 }), 'PastenCreate_20261129_125');
+});

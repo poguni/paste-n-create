@@ -1126,11 +1126,12 @@ const actions = {
   },
 
   /** 고른 대상을 후처리해 내려받거나(1장이면 파일, 여러 장이면 ZIP) 프로젝트 폴더에 저장합니다. */
-  async exportFiles(mode, { target } = {}) {
+  async exportFiles(mode, { target, rule = null } = {}) {
     if (state.exporting) return;
     const list = exportList(target);
     if (!list.length) { toast('내보낼 완료 이미지가 없습니다. 대상(이 이미지·★·전체)을 확인해 주세요.'); return; }
-    const ex = state.settings.export;
+    // rule을 주면(후처리 탭의 낱장 저장) 내보내기 탭의 이름 규칙 대신 그 규칙을 씁니다. 대소문자를 그대로 두고 번호는 2자리입니다.
+    const ex = rule ? { ...state.settings.export, rule, slug: false, digits: 2 } : state.settings.export;
     let handle = null;
     let taken = new Set();
     state.exporting = '준비하는 중…'; // 폴더 권한을 묻는 사이 다시 눌러도 두 번 저장하지 않게 먼저 표시합니다.

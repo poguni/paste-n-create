@@ -9,6 +9,8 @@ import { TOKENS, renderName } from '../naming.js';
 import { faviconPreviews } from '../export.js';
 
 const TABS = [['info', '정보'], ['post', '후처리'], ['export', '내보내기']];
+/** 후처리 탭에서 낱장을 내려받을 때의 이름: 프롬프트가 길어도 짧게(예: PastenCreate_20261129_03.webp) */
+const QUICK_RULE = 'PastenCreate_{date}_{index}';
 const FITS = [['contain', '여백 넣어 맞추기'], ['cover', '잘라서 채우기'], ['stretch', '늘리기']];
 
 export function renderInspector(el, ctx) {
@@ -202,7 +204,7 @@ function postTab(r, ctx) {
     bg, cropSec, size, fmt,
     h('p', { class: 'field-hint' }, '크기·여백·형식은 내보내는 모든 이미지에 똑같이 적용됩니다.'));
   const foot = h('div', { class: 'insp-foot' },
-    h('button', { type: 'button', class: 'btn btn-final wide', disabled: Boolean(state.exporting), onclick: () => actions.exportFiles('download', { target: 'current' }) }, icon('download', 16), state.exporting || '이 이미지 내려받기'),
+    h('button', { type: 'button', class: 'btn btn-final wide', disabled: Boolean(state.exporting), title: `파일 이름: ${QUICK_RULE.replace('{date}', '날짜').replace('{index}', '번호')}.확장자`, onclick: () => actions.exportFiles('download', { target: 'current', rule: QUICK_RULE }) }, icon('download', 16), state.exporting || '이 이미지 내려받기'),
     h('button', { type: 'button', class: 'btn wide', onclick: () => actions.setInspTab('export') }, '이름 규칙·폴더 저장 →'));
   return [body, foot];
 }
