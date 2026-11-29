@@ -562,3 +562,14 @@ tr[data-status="failed"] .q-dot { background: var(--danger); }
 .kbd-list { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; font-size: 13px; }
 .kbd-list dt, .kbd-list dd { margin: 0; }
 kbd { display: inline-block; min-width: 22px; padding: 1px 7px; border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 5px; font: 600 12px/1.6 inherit; text-align: center; background: var(--surface); color: var(--text); }
+
+/* ───────── 시작 화면 (index.html) ───────── */
+/* 가로 화면은 꽉 채우고(cover, 가장자리가 조금 잘림), 세로로 긴 화면은 제목이 잘리지 않게 contain으로 맞춰 남는 곳을 그림 가장자리 색으로 채웁니다. */
+.splash {
+  position: fixed; inset: 0; z-index: 10000; cursor: pointer;
+  background: #FCF0DA url("../img/splash.webp") center / cover no-repeat;
+  transition: opacity 0.45s ease;
+}
+@media (max-aspect-ratio: 4/3) { .splash { background-size: contain; } }
+.splash-out { opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .splash { transition: none; } }

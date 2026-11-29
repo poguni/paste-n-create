@@ -16,9 +16,32 @@
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/base.css">
 <link rel="stylesheet" href="css/themes.css">
+<link rel="preload" as="image" href="img/splash.webp" type="image/webp">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232F5BFF'/%3E%3Ccircle cx='16' cy='17' r='8' fill='%23fff'/%3E%3C/svg%3E">
 </head>
 <body>
+<!-- 시작 화면: 탭에서 앱을 처음 열 때 2초 보여 주고 사라집니다. 누르거나 아무 키나 누르면 바로 넘어갑니다. -->
+<div class="splash" id="splash" role="img" aria-label="이미지 작업실 · Paste n Create 시작 화면" title="누르면 바로 시작합니다"></div>
+<script>
+  (function () {
+    var s = document.getElementById('splash');
+    var seen = false;
+    // 같은 탭에서 새로 고칠 때는 다시 보여 주지 않습니다(작업 중 새로 고침이 느려지지 않게).
+    try { seen = sessionStorage.getItem('pnc.splash') === '1'; sessionStorage.setItem('pnc.splash', '1'); } catch (e) {}
+    if (seen) { s.remove(); return; }
+    var timer = 0;
+    function hide() {
+      clearTimeout(timer);
+      document.removeEventListener('keydown', hide, true);
+      if (!s.isConnected || s.classList.contains('splash-out')) return;
+      s.classList.add('splash-out');
+      setTimeout(function () { s.remove(); }, 450);
+    }
+    timer = setTimeout(hide, 2000);
+    s.addEventListener('click', hide);
+    document.addEventListener('keydown', hide, true);
+  })();
+</script>
 <div class="app" id="app" data-view="work">
   <header class="app-header" id="app-header"></header>
   <div class="job-progress" id="job-progress" role="progressbar" aria-label="일괄 생성 진행률" aria-valuemin="0" aria-valuemax="100" hidden><span></span></div>
