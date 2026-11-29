@@ -531,3 +531,28 @@ tr[data-status="failed"] .q-dot { background: var(--danger); }
 .table-scroll { max-height: 360px; overflow: auto; }
 .preset-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; }
 .preset-tpl { max-width: 360px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ───────── Flow 연계·가져오기·기준 이미지 (M5) ───────── */
+.card[data-status="waiting"] .card-media { outline: 2px dashed var(--line-strong); outline-offset: -8px; }
+.card-wait { gap: 6px; color: var(--text); }
+.wait-title { font-weight: 700; font-size: 13px; }
+.wait-help { font-size: 11.5px; color: var(--muted); line-height: 1.4; }
+.card-wait .fail-actions { flex-wrap: wrap; margin-top: 4px; }
+.card-ref { position: absolute; right: 8px; bottom: 8px; z-index: 1; pointer-events: none; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px; background: var(--accent); color: var(--on-accent); }
+.ref-chip { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; color: var(--muted); }
+.ref-chip[hidden] { display: none; }
+.ref-chip .link-btn { flex: none; white-space: nowrap; }
+.ref-thumb { width: 22px; height: 22px; border-radius: 4px; object-fit: cover; border: 1px solid var(--line); flex: none; }
+.ref-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.ref-text b { color: var(--text); font-weight: 600; }
+.flow-btn { white-space: nowrap; }
+.live-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--free); margin-right: 6px; flex: none; }
+.app[data-drop="true"] .grid-wrap { outline: 2px dashed var(--accent); outline-offset: -2px; border-radius: var(--radius-m); position: relative; }
+.app[data-drop="true"] .grid-wrap::after {
+  content: '여기에 놓으면 이미지를 가져옵니다'; position: sticky; bottom: 12px; left: 50%; display: block; width: max-content; margin: 12px auto 0;
+  padding: 8px 14px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 13px; font-weight: 700; pointer-events: none;
+}
+.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; line-height: 1.55; }
+.kbd-list { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; font-size: 13px; }
+.kbd-list dt, .kbd-list dd { margin: 0; }
+kbd { display: inline-block; min-width: 22px; padding: 1px 7px; border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 5px; font: 600 12px/1.6 inherit; text-align: center; background: var(--surface); color: var(--text); }

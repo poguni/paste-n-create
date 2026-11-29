@@ -1,4 +1,4 @@
-// 결과 툴바와 비교 격자 (PRD F3, DESIGN.md 6.4, 6.5). 키보드: 화살표 이동, S ★, Enter 확대, Delete 삭제
+// 결과 툴바와 비교 격자 (PRD F3, DESIGN.md 6.4, 6.5). 키보드: 화살표 이동, S ★, Enter 확대, Delete 삭제, B 배경 제거, D 내려받기
 // 엔진별: 열 = 엔진·모델, 행 = 같은 엔진의 여러 장 / 프롬프트별: 행 묶음 = 프롬프트, 열 = 엔진. 엔진이 하나면 흐르는 격자.
 
 import { h, icon, replace, keepFocus } from '../dom.js';
@@ -16,6 +16,18 @@ export function mountResults({ toolbarEl, gridEl }, ctx) {
   const cards = new Map(); // id -> { el, key }
   const extras = new Map(); // 열 제목·프롬프트 묶음 제목: 내용 문자열 -> el
   let focusId = null;
+
+  // Flow 대기 카드의 [파일 고르기]
+  let pickTarget = null;
+  const fileInput = h('input', {
+    type: 'file', accept: 'image/png,image/jpeg,image/webp', multiple: true, hidden: true,
+    onchange: (e) => {
+      const files = [...(e.target.files || [])];
+      e.target.value = '';
+      if (files.length) actions.importFiles(files, { targetId: pickTarget, source: 'file' });
+    },
+  });
+  document.body.append(fileInput);
 
   // 다른 엔진으로 메뉴
   const menu = h('div', { class: 'menu', popover: 'auto' });
@@ -119,6 +131,7 @@ export function mountResults({ toolbarEl, gridEl }, ctx) {
   }
 
   function costText(r) {
+    if (r.engine === 'import') return '가져옴';
     if (isFreeEngine(r.engine)) return '무료';
     if (r.status !== 'done') return '유료';
     return `$${fmtUsd(r.costUsd)}${r.costIsEstimate ? '(추정)' : ''}`;
@@ -129,15 +142,30 @@ export function mountResults({ toolbarEl, gridEl }, ctx) {
     return r.status === 'running' ? `${base} · ${secs(Date.now() - r.startedAt)}` : base;
   }
 
+  const statusText = (r) => ({ done: '완료', failed: '실패', running: '생성 중', waiting: 'Flow 결과 기다리는 중' })[r.status] || '대기';
+
   function cardEl(r) {
     const isCur = r.id === state.currentId;
     const metaParts = [costText(r)];
-    if (r.status === 'done') metaParts.push(secs(r.durationMs));
+    if (r.status === 'done' && r.durationMs > 0) metaParts.push(secs(r.durationMs));
     const actBtn = (name, label, fn) => h('button', { type: 'button', class: 'act-btn', 'data-fk': name, 'aria-label': label, title: label, onclick: (e) => { e.stopPropagation(); fn(e); } }, icon(name, 16));
 
     let body;
     if (r.status === 'done') {
       body = h('img', { class: 'card-img', src: ctx.urlFor(r), alt: `${r.modelLabel} 결과: ${r.prompt}`, loading: 'lazy', decoding: 'async', draggable: 'false' });
+    } else if (r.status === 'waiting') {
+      // DESIGN 6.5 Flow 대기: 점선 테두리 안에 안내
+      const folder = state.flowFolder;
+      body = h('div', { class: 'card-state card-wait' },
+        h('span', { class: 'wait-title' }, 'Flow 결과 기다리는 중'),
+        h('span', { class: 'wait-help' }, state.flowWatching ? `"${folder?.name}" 폴더를 지켜보는 중 · 끌어다 놓거나 Ctrl+V` : '끌어다 놓거나 Ctrl+V'),
+        h('span', { class: 'fail-actions' },
+          h('button', { type: 'button', class: 'btn btn-sm', 'data-fk': 'pick', onclick: (e) => { e.stopPropagation(); pickTarget = r.id; fileInput.click(); } }, '파일 고르기'),
+          state.flowWatching ? null : h('button', {
+            type: 'button', class: 'btn btn-sm', 'data-fk': 'watch',
+            title: '다운로드 폴더 안의 하위 폴더(예: flow)를 연결하면 내려받는 즉시 이 카드를 채웁니다.',
+            onclick: (e) => { e.stopPropagation(); if (folder) actions.resumeFlowWatch(); else actions.connectFlowFolder(); },
+          }, folder ? '폴더 감시 다시 시작' : '폴더 연결')));
     } else if (r.status === 'failed') {
       body = h('div', { class: 'card-state' },
         h('span', { class: 'fail-icon' }, icon('warn', 22)),
@@ -155,8 +183,8 @@ export function mountResults({ toolbarEl, gridEl }, ctx) {
     }
 
     const actions1 = r.status === 'done'
-      ? [actBtn('zoom', '확대', () => actions.zoom(r.id)), actBtn('refresh', '다시 생성', () => actions.regenerate(r.id)), actBtn('download', '다운로드', () => actions.download(r.id)), actBtn('trash', '삭제', () => actions.remove(r.id))]
-      : r.status === 'failed'
+      ? [actBtn('zoom', '확대', () => actions.zoom(r.id)), ctx.isOutside(r) ? null : actBtn('refresh', '다시 생성', () => actions.regenerate(r.id)), actBtn('download', '다운로드', () => actions.download(r.id)), actBtn('trash', '삭제', () => actions.remove(r.id))]
+      : r.status === 'failed' || r.status === 'waiting'
         ? [actBtn('trash', '삭제', () => actions.remove(r.id))]
         : [actBtn('close', '취소', () => actions.cancel(r.id))];
 
@@ -165,15 +193,16 @@ export function mountResults({ toolbarEl, gridEl }, ctx) {
       dataset: { id: r.id, status: r.status },
       'data-starred': r.starred, 'data-current': isCur,
       'aria-current': isCur ? 'true' : false,
-      'aria-label': `${r.modelLabel}, ${r.status === 'done' ? '완료' : r.status === 'failed' ? '실패' : r.status === 'running' ? '생성 중' : '대기'}, ${costText(r)}${r.starred ? ', ★ 선택됨' : ''}`,
+      'aria-label': `${r.name || r.modelLabel}, ${statusText(r)}, ${costText(r)}${r.starred ? ', ★ 선택됨' : ''}${state.refId === r.id ? ', 기준 이미지' : ''}`,
       onclick: () => actions.select(r.id),
       ondblclick: () => actions.zoom(r.id),
       onfocus: () => { focusId = r.id; },
-      title: r.name ? `${r.name} · ${r.prompt}` : r.prompt,
+      title: [r.name, r.prompt].filter(Boolean).join(' · ') || r.modelLabel,
     },
     h('div', { class: 'card-media' },
       body,
-      h('span', { class: 'card-badge', 'data-free': isFreeEngine(r.engine) }, isFreeEngine(r.engine) ? '무료' : '유료'),
+      h('span', { class: 'card-badge', 'data-free': isFreeEngine(r.engine) }, r.engine === 'import' ? '가져옴' : isFreeEngine(r.engine) ? '무료' : '유료'),
+      state.refId === r.id ? h('span', { class: 'card-ref', title: '기준 이미지: 새로 만드는 이미지에 함께 보내 화풍을 맞춥니다.' }, '기준') : null,
       r.bgStatus ? h('span', { class: 'card-tag', 'data-busy': 'true' }, r.bgStatus === 'running' ? '배경 지우는 중' : '배경 제거 대기')
         : r.useBg && r.bgBlobKey ? h('span', { class: 'card-tag' }, '배경 제거') : null,
       h('div', { class: 'card-actions' }, actions1)),
@@ -183,7 +212,7 @@ export function mountResults({ toolbarEl, gridEl }, ctx) {
       h('span', { class: 'cap-provider' }, r.provider),
       h('span', { class: 'cap-cost' }, r.status === 'done' ? costText(r) : '–'),
       h('span', { class: 'cap-model' }, r.modelLabel),
-      h('span', { class: 'cap-time' }, r.status === 'done' ? secs(r.durationMs) : '–'),
+      h('span', { class: 'cap-time' }, r.status === 'done' && r.durationMs > 0 ? secs(r.durationMs) : '–'),
       h('button', {
         type: 'button', class: 'star-btn', 'data-fk': 'star', 'aria-pressed': String(Boolean(r.starred)), 'aria-label': r.starred ? '★ 선택 해제' : '★ 선택',
         onclick: (e) => { e.stopPropagation(); actions.toggleStar(r.id); },
@@ -199,7 +228,8 @@ export function mountResults({ toolbarEl, gridEl }, ctx) {
     if (!list.length) {
       replace(empty, state.results.length
         ? [h('b', null, '★ 표시한 결과가 없습니다.'), '카드의 ★을 누르거나 S 키로 고를 수 있습니다.']
-        : [h('b', null, '아직 결과가 없습니다.'), '위에서 프롬프트를 쓰고 엔진을 고른 뒤 [생성하기]를 누르세요. 여러 엔진을 고르면 나란히 비교합니다. Ctrl+Enter로도 시작합니다.']);
+        : [h('b', null, '아직 결과가 없습니다.'), '위에서 프롬프트를 쓰고 엔진을 고른 뒤 [생성하기]를 누르세요. 여러 엔진을 고르면 나란히 비교합니다. Ctrl+Enter로도 시작합니다.',
+          h('br'), '이미 있는 이미지는 여기로 끌어다 놓거나 Ctrl+V로 붙여 넣으면 가져옵니다.']);
       replace(gridEl, empty);
       cards.clear();
       return;
@@ -221,7 +251,7 @@ export function mountResults({ toolbarEl, gridEl }, ctx) {
         const r = it.r;
         seen.add(r.id);
         const c = cards.get(r.id);
-        const key = `${r.v}|${r.id === state.currentId}|${theme}|${(focusId || state.currentId) === r.id}`;
+        const key = `${r.v}|${r.id === state.currentId}|${theme}|${(focusId || state.currentId) === r.id}|${state.refId === r.id}|${r.status === 'waiting' ? `${state.flowWatching}${state.flowFolder?.name}` : ''}`;
         if (c && c.key === key) el = c.el;
         else { el = cardEl(r); cards.set(r.id, { el, key }); }
         cardEls.push(el);
@@ -274,6 +304,8 @@ export function mountResults({ toolbarEl, gridEl }, ctx) {
     else if (e.key === 's' || e.key === 'S') { e.preventDefault(); actions.toggleStar(id); return; }
     else if (e.key === 'Enter') { e.preventDefault(); actions.select(id); actions.zoom(id); return; }
     else if (e.key === ' ') { e.preventDefault(); actions.select(id); return; }
+    else if ((e.key === 'b' || e.key === 'B') && !e.ctrlKey && !e.metaKey) { e.preventDefault(); actions.select(id); actions.removeBg([id]); return; }
+    else if ((e.key === 'd' || e.key === 'D') && !e.ctrlKey && !e.metaKey) { e.preventDefault(); actions.download(id); return; }
     else if (e.key === 'Delete') {
       e.preventDefault();
       const next = items[i + 1] || items[i - 1];
@@ -310,7 +342,8 @@ export function mountResults({ toolbarEl, gridEl }, ctx) {
     const queued = rs.filter((r) => r.status === 'queued').length;
     const failed = rs.filter((r) => r.status === 'failed').length;
     const starred = rs.filter((r) => r.starred).length;
-    const status = [`완료 ${done}`, running && `생성 중 ${running}`, queued && `대기 ${queued}`, failed && `실패 ${failed}`].filter(Boolean).join(' · ');
+    const waiting = rs.filter((r) => r.status === 'waiting').length;
+    const status = [`완료 ${done}`, running && `생성 중 ${running}`, queued && `대기 ${queued}`, waiting && `Flow 대기 ${waiting}`, failed && `실패 ${failed}`].filter(Boolean).join(' · ');
     const bgBtn = (bg, label) => h('button', { type: 'button', class: 'bg-btn', dataset: { bg }, 'aria-label': label, title: label, 'aria-pressed': String(state.gridBg === bg), onclick: () => actions.setGridBg(bg) });
     const cols = columnsOf(rs);
     const colName = (k) => { const r = rs.find((x) => colKey(x) === k); return `${r.provider} · ${r.modelLabel}`; };

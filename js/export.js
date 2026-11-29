@@ -71,17 +71,23 @@ export async function buildExportFiles(list, { sourceOf, recipe, naming, presetO
 // ───────── 프로젝트 폴더 ─────────
 
 const HANDLE_KEY = 'project-folder';
+// 폴더마다 따로 기억합니다. 프로젝트 폴더(저장, 쓰기)와 Flow 폴더(감시, 읽기)
+export const FOLDERS = Object.freeze({
+  project: { key: HANDLE_KEY, id: 'pnc-project', mode: 'readwrite' },
+  flow: { key: 'flow-folder', id: 'pnc-flow', mode: 'read' },
+});
 
-export async function savedFolder() {
+export async function savedFolder(kind = 'project') {
   if (!canPickFolder()) return null;
-  try { return (await db.getHandle(HANDLE_KEY)) || null; } catch { return null; }
+  try { return (await db.getHandle(FOLDERS[kind].key)) || null; } catch { return null; }
 }
 
 /** 사용자 동작(버튼 클릭) 안에서 불러야 합니다. 고르지 않으면 null */
-export async function pickFolder() {
+export async function pickFolder(kind = 'project') {
+  const f = FOLDERS[kind];
   try {
-    const handle = await window.showDirectoryPicker({ id: 'pnc-project', mode: 'readwrite' });
-    await db.putHandle(HANDLE_KEY, handle).catch(() => {});
+    const handle = await window.showDirectoryPicker({ id: f.id, mode: f.mode });
+    await db.putHandle(f.key, handle).catch(() => {});
     return handle;
   } catch (err) {
     if (err?.name === 'AbortError') return null;
@@ -89,14 +95,21 @@ export async function pickFolder() {
   }
 }
 
-export const forgetFolder = () => db.deleteHandle(HANDLE_KEY).catch(() => {});
+export const forgetFolder = (kind = 'project') => db.deleteHandle(FOLDERS[kind].key).catch(() => {});
+
+/** 읽기 권한이 이미 있는지(묻지 않음). 새로 고친 뒤 자동으로 감시를 다시 시작할 때 씁니다. */
+export async function hasPermission(handle, mode = 'read') {
+  try { return (await handle.queryPermission?.({ mode })) === 'granted'; } catch { return false; }
+}
+
+/** 권한을 확인하고 없으면 묻습니다(사용자 동작 안에서). */
+export async function ensurePermission(handle, mode = 'read') {
+  if (await hasPermission(handle, mode)) return true;
+  return (await handle.requestPermission?.({ mode })) === 'granted';
+}
 
 /** 쓰기 권한을 확인하고 없으면 묻습니다(사용자 동작 안에서). */
-export async function ensureWritable(handle) {
-  const opts = { mode: 'readwrite' };
-  if ((await handle.queryPermission?.(opts)) === 'granted') return true;
-  return (await handle.requestPermission?.(opts)) === 'granted';
-}
+export const ensureWritable = (handle) => ensurePermission(handle, 'readwrite');
 
 /** 폴더에 이미 있는 파일 이름(소문자) */
 export async function existingNames(handle) {

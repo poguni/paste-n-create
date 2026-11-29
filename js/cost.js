@@ -3,8 +3,8 @@
 export const OR_FREE_DAILY_LIMIT = 50;
 export const CF_DAILY_NEURONS = 10000;
 
-/** 무료 엔진(금액 0). OpenRouter 무료 모델과 Cloudflare(하루 무료 뉴런 안) */
-export const FREE_ENGINES = Object.freeze(['openrouter-free', 'cloudflare']);
+/** 무료 엔진(금액 0). OpenRouter 무료 모델, Cloudflare(하루 무료 뉴런 안), Flow·가져온 이미지(앱이 호출하지 않음) */
+export const FREE_ENGINES = Object.freeze(['openrouter-free', 'cloudflare', 'flow', 'import']);
 export const isFreeEngine = (engine) => FREE_ENGINES.includes(engine);
 
 /** 월 예산이 있는 유료 엔진: [엔진, 설정 키, 표시 이름] */

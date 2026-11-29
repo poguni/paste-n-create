@@ -36,6 +36,13 @@ export function mountPrompt(el, ctx) {
   const finalBox = h('div', { class: 'final-box', id: 'final-box', hidden: true },
     h('div', { class: 'final-box-row' }, finalNote, finalReset), finalText);
   const engineRow = h('div', { class: 'engine-row' });
+  // 기준 이미지(PRD F12) 표시: 정했을 때만 보입니다.
+  const refBox = h('span', { class: 'ref-chip', hidden: true });
+  const flowBtn = h('button', {
+    type: 'button', class: 'btn flow-btn',
+    title: '최종 프롬프트를 복사하고 Google Flow를 새 탭에서 엽니다. 만든 이미지는 내려받아 끌어다 놓거나 Ctrl+V로 가져옵니다.',
+    onclick: () => actions.sendToFlow(),
+  }, 'Flow로 보내기');
 
   // 일괄 생성 입력(고정 요소: 입력 중 초점 유지)
   const listInput = h('textarea', {
@@ -161,8 +168,32 @@ export function mountPrompt(el, ctx) {
     finalReset.hidden = state.finalOverride === null;
   }
 
+  function syncRef() {
+    const r = state.refId ? ctx.getResult(state.refId) : null;
+    refBox.hidden = !r;
+    if (!r) { refBox.replaceChildren(); return; }
+    const ps = ctx.picks();
+    const on = ps.filter((o) => ctx.refSupported(o)).map((o) => o.label);
+    const off = ps.filter((o) => !ctx.refSupported(o)).map((o) => o.label);
+    const text = !ps.length ? '참조 이미지를 받는 엔진에 함께 보냅니다'
+      : on.length ? `함께 보냄: ${on.join(', ')}${off.length ? ` · 안 보냄: ${off.join(', ')}` : ''} · 입력 이미지 비용이 조금 더 들 수 있음(예상 비용에는 빠짐)`
+        : '고른 엔진은 참조 이미지를 받지 않아 프리셋 문구만 씁니다';
+    replace(refBox,
+      h('img', { class: 'ref-thumb', src: ctx.urlFor(r), alt: '', draggable: 'false' }),
+      h('span', { class: 'ref-text' }, h('b', null, '기준 이미지'), ` · ${text}`),
+      h('button', { type: 'button', class: 'link-btn', 'data-fk': 'ref-clear', 'aria-label': '기준 이미지 해제', onclick: () => actions.setReference(null) }, '해제'));
+  }
+
+  function syncFlowBtn() {
+    // 폴더 감시 중이면 초록 점으로 알립니다(시작·멈춤은 대기 카드와 설정 화면에서).
+    replace(flowBtn, state.flowWatching ? h('span', { class: 'live-dot', 'aria-hidden': 'true' }) : null, 'Flow로 보내기');
+    flowBtn.title = `최종 프롬프트를 복사하고 Google Flow를 새 탭에서 엽니다. ${state.flowWatching ? `"${state.flowFolder?.name}" 폴더를 지켜보는 중이라 내려받으면 바로 가져옵니다.` : '만든 이미지는 내려받아 끌어다 놓거나 Ctrl+V로 가져옵니다.'}`;
+  }
+
   function sync() {
     if (state.view === 'batch' && state.batchTab === 'queue') return syncQueue();
+    syncRef();
+    syncFlowBtn();
     const opts = ctx.chipOptions();
     const aspectBtns = h('div', { class: 'aspects', role: 'group', 'aria-label': '비율' },
       ASPECTS.map((a) => h('button', { type: 'button', class: 'aspect-btn', 'data-fk': `aspect:${a}`, 'aria-pressed': String(a === state.aspect), onclick: () => actions.setAspect(a) }, a)));
@@ -176,7 +207,7 @@ export function mountPrompt(el, ctx) {
       // 투명 배경을 직접 만들 수 있는 모델(GPT Image 등)을 골랐을 때만 보입니다(PRD F7 보조 방식).
       ctx.transparentSupported() ? h('label', { class: 'check transparent-check', title: '고른 모델 중 투명 배경을 지원하는 모델에만 적용됩니다.' },
         h('input', { type: 'checkbox', 'data-fk': 'transparent', checked: state.transparent, onchange: (e) => actions.setTransparent(e.target.checked) }), '투명 배경') : null,
-      h('div', { class: 'gen-area' }, estimateEl, h('div', { class: 'gen-wrap' }, genReason, genBtn))));
+      h('div', { class: 'gen-area' }, estimateEl, state.view === 'batch' ? null : flowBtn, h('div', { class: 'gen-wrap' }, genReason, genBtn))));
     syncFinal();
     syncGenerate();
   }
@@ -217,7 +248,7 @@ export function mountPrompt(el, ctx) {
       if (listInput.value !== state.listText) listInput.value = state.listText;
       if (csvInput.value !== state.csvText) csvInput.value = state.csvText;
       replace(el,
-        h('div', { class: 'prompt-top' }, tabsEl(), summaryEl),
+        h('div', { class: 'prompt-top' }, tabsEl(), summaryEl, refBox),
         h('label', { class: 'prompt-body' }, csv ? csvInput : listInput),
         csv ? csvTools : null,
         batchInfo,
@@ -228,7 +259,7 @@ export function mountPrompt(el, ctx) {
     }
     el.dataset.mode = 'single';
     replace(el,
-      h('div', { class: 'prompt-top' }, tabsEl(), summaryEl, finalToggle),
+      h('div', { class: 'prompt-top' }, tabsEl(), summaryEl, refBox, finalToggle),
       h('label', { class: 'prompt-body' }, h('span', { class: 'sr-only' }, '프롬프트'), input),
       finalBox,
       engineRow);

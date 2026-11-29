@@ -272,3 +272,5 @@
 
 /* 갤러리형은 카드 캡션이 그림 아래쪽에 겹치므로 배경 제거 표시를 위쪽에 둡니다. */
 [data-theme="gallery"] .card-tag { top: 8px; bottom: auto; }
+/* 갤러리: 카드 아래쪽에 정보 띠가 겹치므로 기준 표시는 위쪽에 둡니다. */
+[data-theme="gallery"] .card-ref { top: 8px; bottom: auto; }

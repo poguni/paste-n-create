@@ -43,7 +43,9 @@ function infoTab(r, ctx, starred) {
     h('h2', { class: 'panel-title' }, copy('inspector')),
     h('span', { class: 'panel-count' }, `★ ${starred}장`));
   const preview = h('div', { class: 'insp-preview' },
-    done ? h('img', { src: ctx.urlFor(r), alt: `${r.modelLabel} 결과 미리보기` }) : r.status === 'failed' ? h('span', { class: 'insp-error', role: 'alert' }, r.error) : h('span', { class: 'muted' }, '생성이 끝나면 여기에 보입니다.'));
+    done ? h('img', { src: ctx.urlFor(r), alt: `${r.modelLabel} 결과 미리보기`, draggable: 'false' }) : r.status === 'failed' ? h('span', { class: 'insp-error', role: 'alert' }, r.error)
+      : r.status === 'waiting' ? h('span', { class: 'muted' }, 'Flow에서 만든 이미지를 내려받아 격자에 끌어다 놓거나, 이미지를 복사해 Ctrl+V로 붙여 넣으세요.')
+        : h('span', { class: 'muted' }, '생성이 끝나면 여기에 보입니다.'));
 
   const cost = r.engine === 'cloudflare' ? `무료 · 약 ${r.neuronsPerImage || 0}뉴런(추정)`
     : isFreeEngine(r.engine) ? '무료' : r.costUsd == null ? '–' : `$${fmtUsd(r.costUsd)}${r.costIsEstimate ? ' (추정)' : ''}`;
@@ -53,24 +55,31 @@ function infoTab(r, ctx, starred) {
     r.name ? [h('dt', null, '이름'), h('dd', null, r.name)] : null,
     h('dt', null, '엔진'), h('dd', null, `${r.provider} · ${r.modelLabel}`),
     r.jobLabel ? [h('dt', null, '작업'), h('dd', null, r.jobLabel)] : null,
-    h('dt', null, '모델 ID'), h('dd', null, r.model),
-    h('dt', null, '크기'), h('dd', { class: 'num' }, done ? `${r.width} × ${r.height}` : '–', ` · 요청 비율 ${r.aspect}${aspectNote}`),
+    ctx.isOutside(r) ? null : [h('dt', null, '모델 ID'), h('dd', null, r.model)],
+    h('dt', null, '크기'), h('dd', { class: 'num' }, done ? `${r.width} × ${r.height}` : '–', r.aspect && !ctx.isOutside(r) ? ` · 요청 비율 ${r.aspect}${aspectNote}` : ''),
     h('dt', null, '시간'), h('dd', { class: 'num' }, r.durationMs ? `${(r.durationMs / 1000).toFixed(1)}초` : '–'),
     h('dt', null, '비용'), h('dd', { class: 'num' }, cost),
+    r.refId ? [h('dt', null, '기준 이미지'), h('dd', null, r.refMissing ? '지워져서 없이 보냄' : '함께 보냄')] : null,
     r.bgBlobKey ? [h('dt', null, '배경'), h('dd', null, r.useBg ? '배경 제거본 사용 중' : '원본 사용 중(배경 제거본 있음)')] : null);
 
   const body = h('div', { class: 'insp-body' },
     head, preview, info,
     h('div', { class: 'insp-divider' }),
-    h('div', { class: 'field' }, '최종 프롬프트', h('div', { class: 'insp-prompt' }, r.finalPrompt)),
+    r.finalPrompt ? h('div', { class: 'field' }, '최종 프롬프트', h('div', { class: 'insp-prompt' }, r.finalPrompt)) : null,
     h('div', { class: 'insp-row' },
-      h('button', { type: 'button', class: 'btn btn-sm', onclick: () => actions.copyPrompt(r.id) }, icon('copy', 14), '프롬프트 복사'),
-      done ? h('button', { type: 'button', class: 'btn btn-sm', onclick: () => actions.zoom(r.id) }, icon('zoom', 14), '확대') : null));
+      r.finalPrompt ? h('button', { type: 'button', class: 'btn btn-sm', onclick: () => actions.copyPrompt(r.id) }, icon('copy', 14), '프롬프트 복사') : null,
+      done ? h('button', { type: 'button', class: 'btn btn-sm', onclick: () => actions.zoom(r.id) }, icon('zoom', 14), '확대') : null,
+      // 기준 이미지(PRD F12): 일괄 생성의 화풍을 맞출 때 씁니다.
+      done ? h('button', {
+        type: 'button', class: 'btn btn-sm', 'aria-pressed': String(ctx.state.refId === r.id),
+        title: '이 이미지를 새로 만드는 이미지에 함께 보내 화풍을 맞춥니다(Gemini, 참조 이미지를 받는 OpenRouter 모델).',
+        onclick: () => actions.setReference(ctx.state.refId === r.id ? null : r.id),
+      }, ctx.state.refId === r.id ? '기준 이미지 해제' : '기준 이미지로') : null));
 
-  const busy = r.status === 'running' || r.status === 'queued';
+  const busy = r.status === 'running' || r.status === 'queued' || r.status === 'waiting';
   const foot = h('div', { class: 'insp-foot' },
-    h('button', { type: 'button', class: 'btn', disabled: busy, onclick: () => actions.regenerate(r.id) }, '다시 생성'),
-    h('button', { type: 'button', class: 'btn', disabled: busy, onclick: (e) => otherMenu(e.currentTarget, r, ctx) }, '다른 엔진으로'),
+    h('button', { type: 'button', class: 'btn', disabled: busy || ctx.isOutside(r), title: ctx.isOutside(r) ? '앱 밖에서 만든 이미지는 [다른 엔진으로]를 써 주세요.' : false, onclick: () => actions.regenerate(r.id) }, '다시 생성'),
+    h('button', { type: 'button', class: 'btn', disabled: busy || !r.finalPrompt, title: r.finalPrompt ? false : '프롬프트가 없는 이미지는 다시 만들 수 없습니다.', onclick: (e) => otherMenu(e.currentTarget, r, ctx) }, '다른 엔진으로'),
     h('button', { type: 'button', class: 'btn btn-final wide', disabled: !done, onclick: () => actions.download(r.id, { original: true }) }, icon('download', 16), '원본 내려받기'));
   return [body, foot];
 }
@@ -107,7 +116,7 @@ function previewEl(r, ctx) {
   }
   const src = prev.busy || !prev.url ? ctx.urlFor(r) : prev.url;
   return [
-    h('div', { class: 'insp-preview', 'data-busy': String(prev.busy) }, h('img', { src, alt: '후처리 결과 미리보기' })),
+    h('div', { class: 'insp-preview', 'data-busy': String(prev.busy) }, h('img', { src, alt: '후처리 결과 미리보기', draggable: 'false' })),
     h('p', { class: 'insp-meta num', 'aria-live': 'polite' }, prev.err ? h('span', { class: 'danger' }, prev.err) : prev.busy ? '결과를 계산하는 중…' : `결과 ${prev.info}`),
   ];
 }

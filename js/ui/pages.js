@@ -7,6 +7,58 @@ import { fetchEndpointsPricing, perImagePrice } from '../engines/openrouter.js';
 import { storageUsage } from '../store.js';
 import { fmtUsd, CF_DAILY_NEURONS } from '../cost.js';
 import { toast } from './toast.js';
+import { FLOW_URL } from '../flow.js';
+
+/** 단축키 목록(작업·일괄 생성 화면) */
+const SHORTCUTS = [
+  ['Ctrl+Enter', '생성하기(일괄 생성 화면에서는 시작)'],
+  ['/', '프롬프트 입력칸으로 이동'],
+  ['Ctrl+V', '복사한 이미지 붙여 넣기(기다리는 Flow 카드를 채우거나 새 카드로)'],
+  ['화살표', '결과 카드 사이 이동'],
+  ['Enter', '고른 카드 확대'],
+  ['Space', '카드 고르기(오른쪽 패널에 표시)'],
+  ['S', '★ 표시·해제'],
+  ['B', '배경 제거'],
+  ['D', '내려받기'],
+  ['Delete', '카드 삭제'],
+  ['Esc', '대화상자·확대 보기 닫기'],
+];
+
+/** Google Flow 연계 (PRD F6): 폴더 감시 연결과 사용 순서 */
+function flowSection(ctx) {
+  const { state, actions } = ctx;
+  const f = state.flowFolder;
+  const status = !ctx.canPickFolder() ? '이 브라우저는 폴더 감시를 지원하지 않습니다. Chrome이나 Edge에서 쓰거나 끌어다 놓기·Ctrl+V로 가져오세요.'
+    : !f ? '연결한 폴더가 없습니다.'
+      : state.flowWatching ? `"${f.name}" 폴더를 지켜보는 중입니다. 새로 생기는 PNG·JPG·WebP 이미지를 가져옵니다.`
+        : `"${f.name}" 폴더를 기억하고 있습니다. 새로 고친 뒤에는 [감시 시작]을 눌러 읽기 권한을 다시 허용해 주세요.`;
+  return h('section', { class: 'section', 'aria-labelledby': 'set-flow' },
+    h('div', { class: 'section-head' }, h('h2', { class: 'section-title', id: 'set-flow' }, 'Google Flow 연계'),
+      h('span', { class: 'section-desc' }, '앱은 Flow를 조작하지 않습니다. 프롬프트를 복사해 Flow를 열고, 내려받은 이미지를 가져오기만 합니다. 무료 계정은 하루에 만들 수 있는 장 수가 정해져 있습니다.')),
+    h('ol', { class: 'steps' },
+      h('li', null, '다운로드 폴더 안에 ', h('b', null, 'flow'), ' 같은 하위 폴더를 만듭니다. 다운로드 폴더 자체는 브라우저가 연결을 막을 수 있습니다.'),
+      h('li', null, 'Chrome 설정 > 다운로드에서 위치를 그 폴더로 바꾸거나 "다운로드 전에 각 파일의 저장 위치 확인"을 켭니다.'),
+      h('li', null, '아래 [폴더 연결]로 그 폴더를 고릅니다.'),
+      h('li', null, '작업 화면에서 [Flow로 보내기] → Flow 입력칸에 Ctrl+V → 만든 이미지를 내려받으면 기다리는 카드가 채워집니다.')),
+    h('p', { class: 'section-desc', 'aria-live': 'polite' }, status),
+    ctx.canPickFolder() ? h('div', { class: 'form-row' },
+      !f ? h('button', { type: 'button', class: 'btn btn-sm', onclick: () => actions.connectFlowFolder() }, icon('folder', 14), '폴더 연결')
+        : [
+          state.flowWatching
+            ? h('button', { type: 'button', class: 'btn btn-sm', onclick: () => actions.stopFlowWatch() }, '감시 멈추기')
+            : h('button', { type: 'button', class: 'btn btn-sm', onclick: () => actions.resumeFlowWatch() }, '감시 시작'),
+          h('button', { type: 'button', class: 'btn btn-sm', onclick: () => actions.connectFlowFolder() }, '폴더 바꾸기'),
+          h('button', { type: 'button', class: 'btn btn-sm', onclick: () => actions.disconnectFlowFolder() }, '연결 끊기'),
+        ],
+      h('a', { class: 'link-btn', href: FLOW_URL, target: '_blank', rel: 'noopener noreferrer' }, 'Flow 열기')) : null);
+}
+
+function shortcutSection() {
+  return h('section', { class: 'section', 'aria-labelledby': 'set-keys-help' },
+    h('div', { class: 'section-head' }, h('h2', { class: 'section-title', id: 'set-keys-help' }, '단축키'),
+      h('span', { class: 'section-desc' }, '글자를 입력하는 칸 밖에서 동작합니다. 카드 단축키는 결과 카드에 초점이 있을 때 씁니다.')),
+    h('dl', { class: 'kbd-list' }, SHORTCUTS.map(([k, d]) => [h('dt', null, h('kbd', null, k)), h('dd', null, d)])));
+}
 
 const SAMPLE = {
   gallery: { bg: '#121212', bars: ['#F0B95A', '#7FD1AE', '#2C2C2C'] },
@@ -316,6 +368,6 @@ function renderSettings(el, ctx) {
 
   replace(el, h('div', { class: 'page-inner' },
     h('h1', { class: 'page-title' }, '설정'),
-    themeSection, keySection, modelSection, freeSection, geminiSection(ctx, upd), cloudflareSection(ctx, upd), presetSection(ctx), budgetSection, defaultsSection, sessionSection,
-    h('p', { class: 'section-desc' }, '이름 규칙은 M4, 설정 백업은 이후 단계에서 추가됩니다.')));
+    themeSection, keySection, modelSection, freeSection, geminiSection(ctx, upd), cloudflareSection(ctx, upd), flowSection(ctx), presetSection(ctx), budgetSection, defaultsSection, shortcutSection(), sessionSection,
+    h('p', { class: 'section-desc' }, '이름 규칙과 내보내기 설정은 작업 화면 오른쪽 패널의 [내보내기] 탭에서 바꿉니다.')));
 }

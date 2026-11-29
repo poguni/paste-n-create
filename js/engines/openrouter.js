@@ -22,7 +22,7 @@ export function nearestAspect(aspect, supported) {
 }
 
 /** Images API 요청 본문. info는 모델 목록(catalog)의 항목으로, 지원하는 값만 보냅니다. */
-export function buildImageRequest({ model, prompt, aspect, transparent = false }, info) {
+export function buildImageRequest({ model, prompt, aspect, transparent = false, reference = null }, info) {
   const body = { model, prompt };
   const params = info?.params || null;
   if (!params || params.includes('aspect_ratio')) {
@@ -32,6 +32,10 @@ export function buildImageRequest({ model, prompt, aspect, transparent = false }
   if (transparent && params?.includes('background')) {
     body.background = 'transparent';
     if (params.includes('output_format')) body.output_format = 'png';
+  }
+  // 기준 이미지(PRD F12): 참조 이미지를 받는 모델에만 보냅니다.
+  if (reference?.data && params?.includes('input_references')) {
+    body.input_references = [{ type: 'image_url', image_url: { url: `data:${reference.mime || 'image/jpeg'};base64,${reference.data}` } }];
   }
   return body;
 }

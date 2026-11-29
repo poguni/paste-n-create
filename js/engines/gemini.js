@@ -6,10 +6,12 @@ import { b64ToBlob } from './openrouter.js';
 
 export const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
-/** 앱의 5개 비율은 Gemini 이미지 모델이 모두 지원합니다. */
-export function buildGeminiRequest({ prompt, aspect }) {
+/** 앱의 5개 비율은 Gemini 이미지 모델이 모두 지원합니다. reference: 화풍을 맞출 기준 이미지 { mime, data(base64) } (PRD F12) */
+export function buildGeminiRequest({ prompt, aspect, reference = null }) {
+  const parts = [{ text: prompt }];
+  if (reference?.data) parts.push({ inlineData: { mimeType: reference.mime || 'image/jpeg', data: reference.data } });
   return {
-    contents: [{ role: 'user', parts: [{ text: prompt }] }],
+    contents: [{ role: 'user', parts }],
     generationConfig: {
       responseModalities: ['TEXT', 'IMAGE'],
       imageConfig: { aspectRatio: aspect || '1:1' },

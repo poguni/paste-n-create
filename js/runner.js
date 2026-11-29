@@ -19,9 +19,10 @@ const defaultSleep = (ms, signal) => new Promise((resolve, reject) => {
  * @param {(id) => object|undefined} deps.getResult  최신 결과(지워졌으면 undefined)
  * @param {(jobId) => boolean} [deps.isPaused]
  * @param {(engine) => number} [deps.minIntervalMs]  같은 limiterKey의 요청 시작 간격(무료 모델 분당 20회 등)
+ * @param {(r) => Promise<{mime, data}|null>} [deps.getReference]  기준 이미지(base64)
  * @param {{ delays?: number[], sleep?: Function }} [deps.retry]
  */
-export function createRunner({ limiter, limiterKey, adapterFor, getResult, isPaused = () => false, minIntervalMs = () => 0, retry = {} }) {
+export function createRunner({ limiter, limiterKey, adapterFor, getResult, isPaused = () => false, minIntervalMs = () => 0, getReference = () => null, retry = {} }) {
   const controllers = new Map(); // resultId -> AbortController
   const lastStart = new Map(); // limiterKey -> 마지막 시작 시각
   const waiters = new Set();
@@ -73,10 +74,16 @@ export function createRunner({ limiter, limiterKey, adapterFor, getResult, isPau
             // 간격을 기다리는 사이 일시 정지했으면 시작하지 않습니다.
             if (r0.jobId && isPaused(r0.jobId)) return LATER;
           }
+          const job = { model: r0.model, prompt: r0.finalPrompt, aspect: r0.aspect, squareOnly: r0.squareOnly, transparent: Boolean(r0.transparent) };
+          // 기준 이미지(PRD F12)는 '생성 중'으로 바꾸기 전에 읽습니다. 읽지 못하면 없이 보냅니다.
+          // (읽는 사이 탭을 닫거나 취소해도 보내지 않은 요청이라 비용으로 기록되지 않습니다.)
+          if (r0.refId) {
+            job.reference = await (async () => getReference(r0))().catch(() => null);
+            if (!owned()) return { kind: 'skipped' };
+          }
           lastStart.set(key, Date.now());
           const started = Date.now();
           hooks.onStart?.(started);
-          const job = { model: r0.model, prompt: r0.finalPrompt, aspect: r0.aspect, squareOnly: r0.squareOnly, transparent: Boolean(r0.transparent) };
           try {
             // 재시도 대기 중에 일시 정지하면 다음 요청은 재개할 때까지 미룹니다.
             const retrySleep = async (ms, sig) => {

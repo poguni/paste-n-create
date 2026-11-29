@@ -28,12 +28,14 @@ import { keepFocus } from './dom.js';
 import { openLightbox } from './ui/lightbox.js';
 import { toast } from './ui/toast.js';
 import { removeBackground, progressText } from './bgremove.js';
-import { normalizeRecipe, extOf } from './imageops.js';
+import { normalizeRecipe, extOf, renderCanvas, canvasToBlob } from './imageops.js';
 import { clearPreviewCache } from './ui/inspector.js';
 import { renderName } from './naming.js';
 import {
   buildExportFiles, zipBlob, downloadBlob, canPickFolder, savedFolder, pickFolder, forgetFolder, ensureWritable, existingNames, writeFiles, makeFaviconFiles,
+  hasPermission, ensurePermission,
 } from './export.js';
+import { FLOW_URL, importMime, baseName, MAX_IMPORT_BYTES, watchFolder } from './flow.js';
 
 // ───────── 상태 ─────────
 const settings0 = loadSettings();
@@ -77,7 +79,17 @@ const state = {
   bgProgress: '',
   exporting: '',
   folder: null, // 연결한 프로젝트 폴더(File System Access 핸들)
+  // Flow 연계(PRD F6)와 기준 이미지(F12)
+  flowFolder: null, // 감시할 폴더(읽기)
+  flowWatching: false,
+  refId: null, // 기준 이미지로 정한 결과
 };
+
+/** Flow·가져온 이미지용 엔진 정보(앱이 호출하지 않는 무료 엔진) */
+const FLOW_OPT = { engine: 'flow', provider: 'Google Flow', model: 'flow', label: 'Flow' };
+const IMPORT_OPT = { engine: 'import', provider: '가져온 이미지', model: 'import', label: '가져온 이미지' };
+/** 같은 엔진으로 다시 생성할 수 없는 결과(앱 밖에서 만든 이미지) */
+const isOutside = (r) => r?.engine === 'flow' || r?.engine === 'import';
 
 // 기본 선택: 저가 모델 1장
 {
@@ -109,6 +121,7 @@ const runner = createRunner({
   isPaused: (jobId) => state.pausedJobs.has(jobId),
   // OpenRouter 무료 모델은 분당 20회 한도라 3.1초 간격으로 시작합니다.
   minIntervalMs: (engine) => (engine === 'openrouter-free' ? 3100 : 0),
+  getReference: (r0) => referenceOf(r0),
 });
 
 function toCatalogMap(c) {
@@ -398,9 +411,52 @@ function makeResult(opt, extra = {}) {
     bgStatus: '', // '' | 'queued' | 'running'
     bgError: '',
     crop: null,
+    // 기준 이미지(PRD F12): 참조 이미지를 받는 엔진에만 붙입니다.
+    refId: state.refId && refSupported(opt) ? state.refId : null,
     v: 0,
     ...extra,
   };
+}
+
+/** 참조 이미지를 함께 보낼 수 있는 엔진: Gemini 즉시 모드, input_references를 받는 OpenRouter 모델 */
+function refSupported(opt) {
+  if (opt?.engine === 'gemini') return true;
+  if (opt?.engine === 'openrouter' || opt?.engine === 'openrouter-free') return Boolean(catalogMap.get(opt.model)?.params?.includes('input_references'));
+  return false;
+}
+
+async function blobToBase64(blob) {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+// 같은 기준 이미지를 여러 장에 보내므로 한 번만 줄여 둡니다(긴 변 1024px JPEG).
+let refCache = { key: '', promise: null };
+let refMissingWarned = false;
+function referenceOf(r0) {
+  const ref = getResult(r0.refId);
+  if (!ref || ref.status !== 'done') {
+    patchResult(r0.id, { refMissing: true });
+    if (!refMissingWarned) {
+      refMissingWarned = true;
+      toast('기준 이미지가 지워져 화풍 맞추기 없이 프롬프트만 보냈습니다. 기준 이미지를 다시 정해 주세요.', { kind: 'error', onClose: () => { refMissingWarned = false; } });
+    }
+    return null;
+  }
+  const key = `${ref.id}|${ref.v}|${ref.useBg}`;
+  if (refCache.key !== key) {
+    const promise = (async () => {
+      const blob = await blobOf(ref);
+      const scale = Math.min(1, 1024 / Math.max(ref.width || 1024, ref.height || 1024));
+      const c = await renderCanvas(blob, { width: Math.round((ref.width || 1024) * scale), height: Math.round((ref.height || 1024) * scale), fit: 'stretch', fill: '#ffffff' });
+      return { mime: 'image/jpeg', data: await blobToBase64(await canvasToBlob(c, 'image/jpeg', 0.9)) };
+    })();
+    refCache = { key, promise };
+    promise.catch(() => { if (refCache.promise === promise) refCache = { key: '', promise: null }; });
+  }
+  return refCache.promise;
 }
 
 function imageSize(blob) {
@@ -551,7 +607,7 @@ async function checkBatches({ manual = false } = {}) {
       try {
         st = await batchClient.status(name, keysAt);
       } catch (err) {
-        if (manual) toast(`배치 상태를 확인하지 못했습니다. ${err?.message || ''}`, { kind: 'error' });
+        if (manual) toast(`배치 상태를 확인하지 못했습니다. ${err?.message || ''} 인터넷 연결을 확인하고 잠시 후 다시 확인해 주세요. 앱이 1분마다 자동으로도 확인합니다.`.replace(/\s+/g, ' '), { kind: 'error' });
         continue;
       }
       // 48시간이 지나도 끝나지 않았거나 서버에서 사라진 배치는 더 기다리지 않습니다.
@@ -890,8 +946,11 @@ const actions = {
 
   /** 같은 프롬프트·프리셋으로 다른 엔진(모델)에서 새로 만듭니다. 여러 장이면 새 작업으로 묶습니다. */
   async regenerateMany(ids, optKey) {
-    const srcs = ids.map(getResult).filter(Boolean);
+    const all = ids.map(getResult).filter(Boolean);
+    const srcs = all.filter((r) => r.finalPrompt && r.status !== 'waiting');
     const opt = engineOptions().find((o) => o.key === optKey);
+    if (all.length && all.every((r) => r.status === 'waiting')) { toast('Flow 결과를 기다리는 카드입니다. 이미지를 가져온 뒤 다시 만들거나, 위에서 [생성하기]를 눌러 주세요.'); return; }
+    if (all.length && !srcs.length) { toast('프롬프트가 없는 이미지(끌어다 놓거나 붙여 넣은 이미지)는 다시 만들 수 없습니다. 위 입력칸에 프롬프트를 쓰고 [생성하기]를 눌러 주세요.'); return; }
     if (!srcs.length || !opt) return;
     if (opt.disabled) { toast(`${opt.label}: ${opt.hint || opt.note || '지금은 쓸 수 없습니다.'}`, { kind: 'error' }); return; }
     const est = estimatePicks([{ ...opt, count: srcs.length }]);
@@ -905,6 +964,8 @@ const actions = {
     const created = alive.map((r) => makeResult(opt, {
       ...(job || { jobId: r.jobId, jobLabel: r.jobLabel }),
       sourceId: r.id, name: r.name, prompt: r.prompt, finalPrompt: r.finalPrompt, presetId: r.presetId, aspect: r.aspect, removeBg: r.removeBg, transparent: Boolean(r.transparent),
+      // 원본에 쓴 기준 이미지가 없으면 지금 정한 기준 이미지를 씁니다.
+      refId: [r.refId, state.refId].find((x) => x && x !== r.id && getResult(x)?.status === 'done' && refSupported(opt)) || null,
     }));
     if (job) state.jobId = job.jobId;
     addAndRun(created, { after: true });
@@ -916,6 +977,7 @@ const actions = {
   regenerate(id) {
     const r = getResult(id);
     if (!r) return;
+    if (isOutside(r)) { toast('앱 밖에서 만든 이미지라 같은 엔진으로 다시 만들 수 없습니다. [다른 엔진으로]를 써 주세요.'); return; }
     const opt = engineOptions().find((o) => o.engine === r.engine && o.model === r.model);
     if (!opt) { toast('이 모델은 지금 목록에 없습니다. 설정에서 다시 켜거나 다른 엔진을 골라 주세요.', { kind: 'error' }); return; }
     actions.regenerateWith(id, opt.key);
@@ -960,6 +1022,7 @@ const actions = {
       urls.delete(key);
     }
     if (state.currentId === id) state.currentId = state.results[0]?.id || null;
+    if (state.refId === id) { state.refId = null; refCache = { key: '', promise: null }; prompt.sync(); }
     results.update();
     toolbar();
     inspector();
@@ -1058,7 +1121,7 @@ const actions = {
     }));
     setBgProgress('');
     const failed = list.length - ok;
-    if (failed) toast(`배경 제거 ${ok}장 완료, ${failed}장 실패. ${lastError}`, { kind: 'error' });
+    if (failed) toast(`배경 제거 ${ok}장 완료, ${failed}장 실패. ${lastError} 실패한 이미지는 다시 눌러 시도하거나 품질을 "빠름"으로 바꿔 보세요.`, { kind: 'error' });
     else toast(`배경 제거 ${ok}장을 마쳤습니다. 원본은 그대로 남아 있어 [원본]으로 바꿔 볼 수 있습니다.`);
   },
 
@@ -1098,7 +1161,7 @@ const actions = {
         downloadBlob(await zipBlob(files), `${renderName('{project}_{date}', { project: ex.project }, ex)}.zip`);
       }
     } catch (err) {
-      toast(`내보내지 못했습니다. ${err?.message || ''}`.trim(), { kind: 'error' });
+      toast(`내보내지 못했습니다. ${err?.message || ''} 다시 시도하고, 계속 안 되면 형식을 PNG로 바꾸거나 ZIP으로 받아 주세요.`.replace(/\s+/g, ' '), { kind: 'error' });
     } finally {
       setExporting('');
     }
@@ -1109,7 +1172,7 @@ const actions = {
     try {
       const h = await pickFolder();
       if (h) { state.folder = h; inspector(); toast(`"${h.name}" 폴더를 연결했습니다. 다음부터 버튼 하나로 저장합니다.`); }
-    } catch (err) { toast(`폴더를 연결하지 못했습니다. ${err?.message || ''}`, { kind: 'error' }); }
+    } catch (err) { toast(`폴더를 연결하지 못했습니다. ${err?.message || ''} 시스템 폴더나 다운로드 폴더 자체는 브라우저가 막을 수 있으니 그 안의 하위 폴더를 골라 주세요.`.replace(/\s+/g, ' '), { kind: 'error' }); }
   },
 
   async disconnectFolder() { await forgetFolder(); state.folder = null; inspector(); },
@@ -1128,7 +1191,7 @@ const actions = {
       });
       downloadBlob(await zipBlob(files), `${renderName('favicon_{project}', { project: ex.project }, ex)}.zip`);
     } catch (err) {
-      toast(`파비콘 세트를 만들지 못했습니다. ${err?.message || ''}`.trim(), { kind: 'error' });
+      toast(`파비콘 세트를 만들지 못했습니다. ${err?.message || ''} 다시 시도하거나 다른 이미지로 만들어 주세요.`.replace(/\s+/g, ' '), { kind: 'error' });
     } finally {
       setExporting('');
     }
@@ -1143,6 +1206,146 @@ const actions = {
     } catch {
       toast('클립보드에 복사하지 못했습니다. 브라우저의 클립보드 권한을 확인해 주세요.', { kind: 'error' });
     }
+  },
+
+  // ───── Flow 연계 (PRD F6) ─────
+  /** 최종 프롬프트를 복사하고 Flow를 새 탭에서 엽니다. 격자에 "Flow 결과 기다리는 중" 카드를 만듭니다. */
+  async sendToFlow() {
+    const text = finalPrompt();
+    if (!text) { toast('프롬프트를 먼저 써 주세요. 쓴 문장을 복사해 Flow에 붙여 넣습니다.', { kind: 'error' }); return; }
+    let copied = true;
+    try { await navigator.clipboard.writeText(text); } catch { copied = false; }
+    const win = window.open(FLOW_URL, '_blank');
+    if (win) win.opener = null;
+    const r = makeResult(FLOW_OPT, { status: 'waiting', refId: null });
+    showAllIfHidden();
+    state.results = [r, ...state.results];
+    state.currentId = r.id;
+    db.putResult(r).catch(storageFailed);
+    results.update();
+    toolbar();
+    inspector();
+    const how = state.flowWatching
+      ? `"${state.flowFolder.name}" 폴더에 내려받으면 자동으로 채웁니다.`
+      : '내려받은 이미지를 격자에 끌어다 놓거나, Flow에서 이미지를 복사해 Ctrl+V로 붙여 넣으세요.';
+    toast(`${copied ? '프롬프트를 복사했습니다. Flow 입력칸에 Ctrl+V로 붙여 넣으세요.' : '클립보드에 복사하지 못했습니다. 오른쪽 [프롬프트 복사]를 눌러 주세요.'} ${how}`);
+    if (!win) {
+      toast('브라우저가 새 탭 열기를 막았습니다. [Flow 열기]를 누르거나 주소창 옆의 팝업 차단을 풀어 주세요.', {
+        kind: 'error', action: { label: 'Flow 열기', run: () => window.open(FLOW_URL, '_blank') },
+      });
+    }
+  },
+
+  /**
+   * 이미지 파일을 가져옵니다(붙여 넣기, 끌어다 놓기, 파일 고르기, 폴더 감시).
+   * 기다리는 Flow 카드가 있으면 차례로 채우고(targetId가 있으면 그 카드부터), 없으면 새 카드를 만듭니다.
+   */
+  async importFiles(files, { targetId = null, source = 'paste' } = {}) {
+    const ok = [];
+    let bad = 0;
+    let big = 0;
+    for (const f of [...files]) {
+      const mime = importMime(f);
+      if (!mime) bad++;
+      else if (f.size > MAX_IMPORT_BYTES) big++;
+      else ok.push({ f, mime });
+    }
+    let filled = 0;
+    let added = 0;
+    let lastId = null;
+    for (const { f, mime } of ok) {
+      let blob;
+      try { blob = new Blob([await f.arrayBuffer()], { type: mime }); } catch { bad++; continue; }
+      const { width, height } = await imageSize(blob);
+      if (!width) { bad++; continue; } // 읽을 수 없는 그림
+      // 여기부터 화면 반영까지 await가 없어 같은 카드를 두 번 채우지 않습니다.
+      let r = takeWaiting(targetId, source);
+      targetId = null;
+      if (r) filled++;
+      else {
+        r = makeResult(source === 'watch' ? FLOW_OPT : IMPORT_OPT, {
+          status: 'waiting', prompt: '', finalPrompt: '', presetId: '', aspect: '', removeBg: 'no', transparent: false, refId: null, name: baseName(f.name),
+        });
+        state.results = [r, ...state.results];
+        added++;
+      }
+      const blobKey = r.id;
+      urls.set(blobKey, URL.createObjectURL(blob));
+      patchResult(r.id, { status: 'done', blobKey, mime, width, height, costUsd: 0, durationMs: 0, error: null });
+      lastId = r.id;
+      await db.putBlob(blobKey, blob).catch(storageFailed);
+      if (!getResult(r.id)) db.deleteBlob(blobKey).catch(() => {}); // 저장 중에 삭제됨
+    }
+    if (lastId && getResult(lastId)) {
+      showAllIfHidden();
+      // 폴더 감시는 사용자가 다른 카드를 보는 중일 수 있어 선택을 바꾸지 않습니다([보기]로 이동).
+      if (source !== 'watch') state.currentId = lastId;
+      results.update();
+      toolbar();
+      inspector();
+    }
+    const parts = [];
+    if (filled) parts.push(`기다리던 Flow 카드 ${filled}장을 채웠습니다.`);
+    if (added) parts.push(`이미지 ${added}장을 가져왔습니다.`);
+    const viewId = lastId;
+    if (parts.length) {
+      toast(parts.join(' '), source === 'watch' && viewId ? { action: { label: '보기', run: () => { if (getResult(viewId)) { actions.select(viewId); document.querySelector(`.card[data-id="${CSS.escape(viewId)}"]`)?.scrollIntoView({ block: 'nearest' }); } } } } : {});
+    }
+    if (bad || big) {
+      const why = [bad && `${bad}개는 PNG·JPG·WebP 이미지가 아니어서`, big && `${big}개는 50MB가 넘어서`].filter(Boolean).join(', ');
+      toast(`${why} 가져오지 않았습니다. PNG·JPG·WebP 이미지 파일로 다시 넣어 주세요.`, { kind: 'error' });
+    }
+  },
+
+  /** 폴더 감시: 다운로드 폴더 안의 하위 폴더(예: 다운로드 > flow)를 연결합니다. */
+  async connectFlowFolder() {
+    if (!canPickFolder()) { toast('이 브라우저는 폴더 감시를 지원하지 않습니다. Chrome이나 Edge를 쓰거나, 끌어다 놓기·Ctrl+V로 가져와 주세요.'); return; }
+    try {
+      const handle = await pickFolder('flow');
+      if (!handle) return;
+      startFlowWatch(handle);
+      toast(`"${handle.name}" 폴더를 지켜봅니다. 지금부터 이 폴더에 새로 생기는 이미지를 바로 가져옵니다.`);
+    } catch (err) {
+      toast(`폴더를 연결하지 못했습니다. ${err?.message || ''} 다운로드 폴더 자체는 브라우저가 막을 수 있으니 그 안에 flow 같은 하위 폴더를 만들어 골라 주세요.`.replace(/\s+/g, ' '), { kind: 'error' });
+    }
+  },
+
+  /** 새로 고친 뒤에는 읽기 권한을 다시 물어야 합니다(사용자 동작 안에서). */
+  async resumeFlowWatch() {
+    const handle = state.flowFolder;
+    if (!handle) { actions.connectFlowFolder(); return; }
+    try {
+      if (!await ensurePermission(handle, 'read')) { toast(`"${handle.name}" 폴더를 읽을 권한이 없어 감시를 시작하지 못했습니다. 다시 눌러 [허용]을 골라 주세요.`, { kind: 'error' }); return; }
+    } catch (err) {
+      toast(`폴더를 다시 열지 못했습니다. 폴더가 옮겨졌거나 지워졌을 수 있으니 설정에서 [폴더 바꾸기]로 다시 골라 주세요. ${err?.message || ''}`.trim(), { kind: 'error' });
+      return;
+    }
+    startFlowWatch(handle);
+  },
+
+  stopFlowWatch() {
+    flowWatcher?.stop();
+    flowWatcher = null;
+    state.flowWatching = false;
+    refreshFlowUi();
+  },
+
+  async disconnectFlowFolder() {
+    actions.stopFlowWatch();
+    await forgetFolder('flow');
+    state.flowFolder = null;
+    refreshFlowUi();
+  },
+
+  // ───── 기준 이미지 (PRD F12) ─────
+  setReference(id) {
+    const r = id ? getResult(id) : null;
+    if (id && r?.status !== 'done') return;
+    state.refId = r ? r.id : null;
+    results.update();
+    inspector();
+    prompt.sync();
+    if (r) toast('기준 이미지로 정했습니다. 이제부터 만드는 이미지에 함께 보내 화풍을 맞춥니다. Gemini와 참조 이미지를 받는 OpenRouter 모델에만 적용되고, 다른 엔진은 프리셋 문구만 씁니다.');
   },
 
   setGroupBy(g) { state.groupBy = g; results.update(); toolbar(); },
@@ -1164,6 +1367,8 @@ const actions = {
     clearPreviewCache();
     state.results = [];
     state.currentId = null;
+    state.refId = null;
+    refCache = { key: '', promise: null };
     state.jobId = null;
     state.pausedJobs.clear();
     await db.clearAll().catch(() => {});
@@ -1290,6 +1495,50 @@ function savePresets(list) {
   if (state.view === 'settings') page();
 }
 
+/** 채울 Flow 대기 카드: 지정한 카드 → (붙여 넣기 등) 지금 고른 카드 → 가장 먼저 만든 카드 */
+function takeWaiting(targetId, source) {
+  const w = (r) => r?.status === 'waiting' && r.engine === 'flow';
+  if (targetId && w(getResult(targetId))) return getResult(targetId);
+  if (source !== 'watch' && w(getResult(state.currentId))) return getResult(state.currentId);
+  return state.results.filter(w).sort((a, b) => a.createdAt - b.createdAt)[0] || null;
+}
+
+let flowWatcher = null;
+let flowSeen = { handle: null, seen: null }; // 같은 폴더로 다시 시작할 때 이미 가져온 파일을 다시 가져오지 않게
+function startFlowWatch(handle) {
+  flowWatcher?.stop();
+  state.flowFolder = handle;
+  state.flowWatching = true;
+  const same = flowSeen.handle === handle || (flowSeen.handle && flowSeen.handle.name === handle.name);
+  flowWatcher = watchFolder(handle, {
+    seen: same ? flowSeen.seen : null,
+    onFiles: (files) => actions.importFiles(files, { source: 'watch' }),
+    onError: (err) => {
+      actions.stopFlowWatch();
+      toast(`"${handle.name}" 폴더를 읽지 못해 감시를 멈췄습니다. ${err?.name === 'NotAllowedError' ? '읽기 권한이 사라졌습니다.' : '폴더가 옮겨졌거나 지워졌을 수 있습니다.'}`, {
+        kind: 'error', action: { label: '다시 시작', run: () => actions.resumeFlowWatch() },
+      });
+    },
+  });
+  flowSeen = { handle, seen: flowWatcher.seen };
+  refreshFlowUi();
+}
+
+/** 새 카드가 필터(★만 보기·엔진)에 가려 보이지 않으면 필터를 풉니다. */
+function showAllIfHidden() {
+  if (!state.starredOnly && !state.engineFilter) return;
+  state.starredOnly = false;
+  state.engineFilter = '';
+  toast('새 카드가 보이도록 ★만 보기와 엔진 필터를 풀었습니다.');
+}
+
+function refreshFlowUi() {
+  results.update();
+  toolbar();
+  prompt.sync();
+  if (state.view === 'settings') page();
+}
+
 async function cancelBatch(name, { quiet = false } = {}) {
   try {
     if (!keys.hasKey('gemini')) {
@@ -1332,6 +1581,8 @@ const ctx = {
   jobList,
   waitingBatches,
   catalogInfo: (id) => catalogMap.get(id),
+  refSupported,
+  isOutside,
 };
 
 function header() { const el = $('#app-header'); keepFocus(el, () => renderHeader(el, ctx)); }
@@ -1462,15 +1713,91 @@ window.addEventListener('pnc-db-blocked', () => {
 
 keys.onKeysChange(() => { header(); scheduleBatchPoll(3_000); });
 
-// 단축키: Ctrl+Enter 생성(일괄 생성 화면에서는 시작)
+const onWorkView = () => (state.view === 'work' || state.view === 'batch') && !document.querySelector('dialog[open]');
+const isTyping = (t) => Boolean(t?.closest?.('input, textarea, select, [contenteditable="true"]'));
+
+// 단축키: Ctrl+Enter 생성(일괄 생성 화면에서는 시작), / 프롬프트 입력칸으로
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && (state.view === 'work' || state.view === 'batch') && !document.querySelector('dialog[open]')) {
+  if (!onWorkView()) return;
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
     e.preventDefault();
     actions.generate();
+  } else if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !isTyping(e.target)) {
+    e.preventDefault();
+    document.querySelector('#prompt-input, #list-input, #csv-input')?.focus();
   }
 });
 
+// 붙여 넣기(Ctrl+V): 클립보드의 그림을 가져옵니다. 글자 칸에 글자를 붙여 넣을 때는 그대로 둡니다.
+document.addEventListener('paste', (e) => {
+  if (!onWorkView()) return;
+  const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/'));
+  if (!files.length) return;
+  if (isTyping(e.target) && [...e.clipboardData.types].includes('text/plain')) return;
+  e.preventDefault();
+  actions.importFiles(files, { source: 'paste' });
+});
+
+// 끌어다 놓기: 작업 화면 어디에 놓아도 가져옵니다. 기다리는 Flow 카드 위에 놓으면 그 카드를 채웁니다.
+let dragDepth = 0;
+const dragKind = (e) => {
+  const t = [...(e.dataTransfer?.types || [])];
+  return t.includes('Files') ? 'files' : t.includes('text/uri-list') ? 'link' : '';
+};
+const endDrag = () => { dragDepth = 0; delete appEl.dataset.drop; };
+document.addEventListener('dragenter', (e) => {
+  if (!onWorkView() || !dragKind(e)) return;
+  dragDepth++;
+  appEl.dataset.drop = 'true';
+});
+document.addEventListener('dragleave', () => {
+  if (dragDepth && --dragDepth <= 0) endDrag();
+});
+document.addEventListener('dragend', endDrag);
+document.addEventListener('dragover', (e) => {
+  const kind = dragKind(e);
+  // 파일은 어느 화면에서 놓아도 브라우저가 그 파일로 이동하지 않게 막습니다(이동하면 메모리의 키가 사라짐).
+  if (kind === 'files' || (onWorkView() && kind)) {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = onWorkView() ? 'copy' : 'none';
+  }
+});
+document.addEventListener('drop', (e) => {
+  const kind = dragKind(e);
+  endDrag();
+  if (!kind) return;
+  if (!onWorkView()) {
+    if (kind === 'files') {
+      e.preventDefault();
+      toast('이미지는 작업 화면이나 일괄 생성 화면에 놓아 주세요. 대화상자가 열려 있으면 먼저 닫아 주세요.');
+    }
+    return;
+  }
+  const files = [...(e.dataTransfer.files || [])];
+  if (!files.length) {
+    if (kind === 'link' && !isTyping(e.target)) {
+      e.preventDefault();
+      toast('다른 탭에서 끌어온 그림은 주소만 와서 가져오지 못합니다. Flow에서 이미지를 내려받아 그 파일을 끌어다 놓거나, 이미지를 복사해 Ctrl+V로 붙여 넣어 주세요.', { kind: 'error' });
+    }
+    return;
+  }
+  e.preventDefault();
+  actions.importFiles(files, { targetId: e.target.closest?.('.card')?.dataset.id || null, source: 'drop' });
+});
+
+// 다른 탭(Flow)에 오래 있으면 브라우저가 감시 타이머를 늦춥니다. 돌아오는 즉시 한 번 확인합니다.
+document.addEventListener('visibilitychange', () => { if (!document.hidden) flowWatcher?.check(); });
+window.addEventListener('focus', () => flowWatcher?.check());
+
 renderAll();
 savedFolder().then((h) => { if (h && !state.folder) { state.folder = h; inspector(); } });
+// Flow 폴더: 권한이 남아 있으면(브라우저의 "방문할 때마다 허용") 바로 감시를 다시 시작합니다.
+savedFolder('flow').then(async (h) => {
+  if (!h || state.flowFolder) return;
+  const ok = await hasPermission(h, 'read');
+  if (state.flowFolder) return; // 그사이 사용자가 폴더를 새로 골랐음
+  if (ok) startFlowWatch(h);
+  else { state.flowFolder = h; refreshFlowUi(); }
+});
 restoreSession().then(() => { results.render(); inspector(); toolbar(); prompt.syncQueue(); });
 if (!catalogFresh(state.catalog)) actions.refreshCatalog({ silent: true });
